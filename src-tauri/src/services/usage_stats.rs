@@ -852,6 +852,7 @@ fn session_proxy_pair_sql(s: &str, p: &str) -> String {
     let app_type_match =
         dedup_app_type_match_sql(&format!("{p}.app_type"), &format!("{s}.app_type"));
     let model_match = session_proxy_model_match_sql(
+        &format!("{p}.request_id"),
         &format!("{p}.model"),
         &format!("{p}.request_model"),
         &format!("{s}.model"),
