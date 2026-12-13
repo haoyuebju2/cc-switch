@@ -187,7 +187,7 @@
     "officialModelsOutdated": "本機 Codex 版本過舊，無法取得完整的官方模型列表：請把 Codex（包括命令列）升級到最新版",
     "officialModelsReason": {
       "noLogin": "官方列表：Codex 沒有可用的 ChatGPT 登入，請在 Codex 裡用 ChatGPT 帳號登入",
-      "loginStale": "官方列表：Codex 的登入超過 8 天沒有重新整理，開啟 Codex 用一下即可自動重新整理",
+      "loginStale": "官方列表：Codex 的登入已過期，開啟 Codex 用一下即可自動重新整理",
       "loginIncomplete": "官方列表：Codex 的登入資訊不完整（缺少工作區或使用者 ID），請在 Codex 裡重新登入",
       "noVersion": "官方列表：讀不到本機 Codex 的版本，用 Codex 開始一次對話後會自動重試",
       "fetchFailed": "官方列表：連網取得失敗，會每 15 分鐘自動重試（詳情見日誌）",
@@ -5525,6 +5525,7 @@
       "openDesktop": "開啟 Antigravity",
       "quotaNotCurrent": "切換到這個帳號後才能查詢額度",
       "quotaRefreshNotCurrent": "agy 只能查詢目前登入帳號的額度，這裡顯示的是切走前最後一次查到的。切換到這個帳號後再重新整理。",
+      "quotaRefreshGatewayInUse": "Antigravity 目前使用的是第三方閘道，官方額度要切回官方卡後才能重新整理。這裡顯示的是上次查到的。",
       "quotaRefreshDisabledHint": "切換到這個帳號後才能查詢最新額度",
       "quotaNotFound": "未偵測到 agy 或登入狀態已變更，請重試。"
     },

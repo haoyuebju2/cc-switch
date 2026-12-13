@@ -187,7 +187,7 @@
     "officialModelsOutdated": "Codex on this computer is too old to get the full official model list: update Codex (including the CLI) to the latest version",
     "officialModelsReason": {
       "noLogin": "Official list: Codex has no usable ChatGPT login. Sign in to Codex with a ChatGPT account",
-      "loginStale": "Official list: the Codex login hasn't been refreshed for over 8 days. Use Codex once and it refreshes automatically",
+      "loginStale": "Official list: the Codex login has expired. Use Codex once and it refreshes automatically",
       "loginIncomplete": "Official list: the Codex login is incomplete (missing the workspace or user ID). Sign in to Codex again",
       "noVersion": "Official list: can't read the Codex version on this computer. It will retry after you start a conversation in Codex",
       "fetchFailed": "Official list: fetching it failed; retrying every 15 minutes (see the log for details)",
@@ -5525,6 +5525,7 @@
       "openDesktop": "Open Antigravity",
       "quotaNotCurrent": "Switch to this account to check its quota",
       "quotaRefreshNotCurrent": "agy can only check the quota of the account it's signed in with. This shows the last quota checked before you switched away. Switch to this account, then refresh.",
+      "quotaRefreshGatewayInUse": "Antigravity is currently using a third-party gateway, so the official quota can only be refreshed after switching back to the official card. Showing the last result.",
       "quotaRefreshDisabledHint": "Switch to this account to check its latest quota",
       "quotaNotFound": "agy was not found or the sign-in state changed. Try again."
     },
