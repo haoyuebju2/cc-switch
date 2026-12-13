@@ -70,7 +70,7 @@ jobs:
         run: |
           $env:CC_SWITCH_TEST_HOME = Join-Path $env:RUNNER_TEMP "isolated-home"
           New-Item -ItemType Directory -Path $env:CC_SWITCH_TEST_HOME | Out-Null
-          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib -- usage_sync usage_stats usage_rollup database::tests services::s3 --test-threads=2
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib -- usage_sync usage_stats usage_rollup database::tests database::backup services::s3 --test-threads=2
       - name: Build MSI without access to signing keys
         if: matrix.task == 'package'
         run: |

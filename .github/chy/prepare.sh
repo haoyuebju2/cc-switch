@@ -33,6 +33,7 @@ if ! git merge-base --is-ancestor "$source" HEAD; then
     git rev-parse -q --verify MERGE_HEAD >/dev/null || exit 1
   fi
   # The fork owns its automation. Never import upstream publication or secret access.
+  git add -A -- .github/workflows
   git restore --source=HEAD --staged --worktree -- .github/workflows
   if [[ -n $(git ls-files -u) ]]; then
     git diff --name-only --diff-filter=U | tee -a "$GITHUB_STEP_SUMMARY"

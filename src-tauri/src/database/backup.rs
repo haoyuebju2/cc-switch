@@ -76,7 +76,7 @@ const IMPORT_ALLOWED_PRAGMAS: &[&str] = &["foreign_keys", "user_version"];
 /// - `ATTACH DATABASE 'x'`、`VACUUM INTO 'x'`、裸 `VACUUM` **三者都**报
 ///   `AuthAction::Attach`，所以拒 `Attach` 一条即可覆盖
 /// - 文件后端的虚拟表模块（`csvfile`、`zipfile` 等）能读写任意路径 → 拒 vtable
-/// - CC Switch 生产库 schema 不包含任何 trigger / view；放行 `CREATE TRIGGER` / `CREATE VIEW`
+/// - CC Switch 的导入格式不包含任何 trigger / view；放行 `CREATE TRIGGER` / `CREATE VIEW`
 ///   会让恶意备份或云同步包在暂存库植入持久化触发器并被整库复制到主库，在用户后续写入供应商时静默篡改数据 → 拒 trigger / view
 /// - `Unknown` 是 rusqlite 对未识别动作码的兜底 → 未知即拒，将来 SQLite 新增的
 ///   跨文件语句会默认落进这里，不依赖有人记得回来补名单
@@ -709,6 +709,7 @@ impl Database {
             .map_err(|e| AppError::Database(e.to_string()))?;
         Self::complete_backup(&backup, "创建数据库安全备份")?;
         drop(backup);
+        Self::strip_usage_triggers_from_copy(&dest_conn)?;
         Self::validate_sqlite_integrity(&dest_conn)?;
         dest_conn
             .close()
@@ -957,7 +958,7 @@ impl Database {
             ));
         }
 
-        // 纵深防御：CC Switch 生产 schema 不含 trigger/view，即便 authorizer 被绕过也不允许落盘
+        // 纵深防御：CC Switch 备份不携带本地维护用 trigger/view，即便 authorizer 被绕过也不允许落盘
         let disallowed_objects: i64 = conn
             .query_row(
                 "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('trigger', 'view')",
@@ -971,6 +972,24 @@ impl Database {
                 "导入的 SQL 包含不允许的触发器或视图对象",
                 "The imported SQL contains disallowed trigger or view objects",
             ));
+        }
+        Ok(())
+    }
+
+    // Only remove the generated cache-version triggers from a backup copy.
+    // Imported SQL and SQLite files still may not contain any triggers or views.
+    pub(crate) fn strip_usage_triggers_from_copy(conn: &Connection) -> Result<(), AppError> {
+        for table in [
+            "usage_daily_rollups",
+            "usage_rollup_ledger",
+            "usage_sync_inherited",
+            "providers",
+        ] {
+            for suffix in ["ins", "upd", "del"] {
+                conn.execute_batch(&format!(
+                    "DROP TRIGGER IF EXISTS usage_sync_version_{table}_{suffix};"
+                ))?;
+            }
         }
         Ok(())
     }
@@ -1016,7 +1035,10 @@ impl Database {
             }
 
             if obj_type == "trigger" {
-                triggers.push(sql);
+                // Installed locally by create_usage_sync_tables after validation.
+                if !name.starts_with("usage_sync_version_") {
+                    triggers.push(sql);
+                }
                 continue;
             }
 

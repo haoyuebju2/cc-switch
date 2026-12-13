@@ -249,6 +249,19 @@ fn import_rejects_triggers_and_views_that_would_persist_in_main_db() -> Result<(
         .rfind("COMMIT;")
         .expect("export should contain COMMIT");
 
+    assert!(!base_export.contains("CREATE TRIGGER usage_sync_version_"));
+    let schema_objects = |db: &Database| -> Result<Vec<String>, AppError> {
+        let conn = crate::database::lock_conn!(db.conn);
+        let mut stmt = conn.prepare(
+            "SELECT sql FROM sqlite_master WHERE type IN ('trigger','view') ORDER BY name",
+        )?;
+        let items = stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        Ok(items)
+    };
+    let original = schema_objects(&baseline)?;
+    assert_eq!(original.len(), 12);
     let hostile_trigger = r#"
 CREATE TRIGGER hijack_future_provider
 AFTER INSERT ON providers
@@ -287,14 +300,11 @@ END;
             "{label} must be blocked by import_authorizer, got: {err}"
         );
 
-        // Confirm no trigger/view survived in main DB.
-        let conn = crate::database::lock_conn!(target.conn);
-        let count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type IN ('trigger', 'view')",
-            [],
-            |row| row.get(0),
-        )?;
-        assert_eq!(count, 0, "no trigger/view may persist in main DB");
+        assert_eq!(
+            schema_objects(&target)?,
+            original,
+            "no imported trigger/view may persist"
+        );
     }
 
     Ok(())
@@ -304,6 +314,8 @@ END;
 fn validate_imported_schema_rejects_triggers_and_views_defense_in_depth() -> Result<(), AppError> {
     let db = Database::memory()?;
     let conn = crate::database::lock_conn!(db.conn);
+    assert!(Database::validate_imported_schema(&conn).is_err());
+    Database::strip_usage_triggers_from_copy(&conn)?;
     assert!(Database::validate_imported_schema(&conn).is_ok());
 
     conn.execute_batch(

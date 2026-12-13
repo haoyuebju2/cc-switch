@@ -1180,6 +1180,7 @@ async fn config_snapshot_sync_neither_exports_nor_overwrites_usage_sync_state() 
 fn migration_from_v20_creates_usage_sync_tables() -> Result<(), AppError> {
     let conn = rusqlite::Connection::open_in_memory()?;
     Database::create_tables_on_conn(&conn)?;
+    Database::strip_usage_triggers_from_copy(&conn)?;
     for table in [
         "usage_sync_identity",
         "usage_sync_devices",
