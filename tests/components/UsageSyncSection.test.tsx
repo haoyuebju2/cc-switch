@@ -86,7 +86,43 @@ describe("UsageSyncSection", () => {
         backend: "webdav",
         detailLevel: "records",
         intervalMinutes: 15,
+        direction: "both",
+        downloadIntervalMinutes: 15,
       }),
+    );
+  });
+
+  it("preserves the upload interval in on-demand download mode and shows local traffic", async () => {
+    apiMock.getOverview.mockResolvedValue({
+      ...base,
+      settings: {
+        ...base.settings,
+        direction: "both",
+        downloadIntervalMinutes: 0,
+        status: {
+          identityConflict: false,
+          trafficMonth: "2026-12",
+          uploadedBytes: 1250,
+          downloadedBytes: 3200000,
+        },
+      },
+    });
+    const user = userEvent.setup();
+    renderSection();
+    expect(await screen.findByText(/1.3 KB/)).toBeInTheDocument();
+    expect(screen.getByText(/3.20 MB/)).toBeInTheDocument();
+    expect(screen.getByText("usageSync.settings.pageOnly")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("switch", { name: "usageSync.settings.enable" }),
+    );
+    await waitFor(() =>
+      expect(apiMock.saveSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          direction: "both",
+          intervalMinutes: 15,
+          downloadIntervalMinutes: 0,
+        }),
+      ),
     );
   });
 

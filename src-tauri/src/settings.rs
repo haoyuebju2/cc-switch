@@ -401,6 +401,12 @@ pub struct UsageSyncStatus {
     pub last_sync_at: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_upload_at: Option<i64>,
+    #[serde(default)]
+    pub traffic_month: String,
+    #[serde(default)]
+    pub uploaded_bytes: u64,
+    #[serde(default)]
+    pub downloaded_bytes: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -421,6 +427,15 @@ fn default_usage_sync_interval_minutes() -> u32 {
     USAGE_SYNC_DEFAULT_INTERVAL_MINUTES
 }
 
+#[derive(Debug, Default, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum UsageSyncDirection {
+    #[default]
+    Both,
+    Upload,
+    Download,
+}
+
 /// Cross-device usage sync settings (opt-in, device-local, never cloud-synced).
 ///
 /// Reuses the connection parameters of the existing WebDAV / S3 configuration;
@@ -439,6 +454,11 @@ pub struct UsageSyncSettings {
     #[serde(default = "default_usage_sync_interval_minutes")]
     pub interval_minutes: u32,
     #[serde(default)]
+    pub direction: UsageSyncDirection,
+    /// None inherits the old shared interval. Zero downloads only on page entry or manually.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub download_interval_minutes: Option<u32>,
+    #[serde(default)]
     pub status: UsageSyncStatus,
 }
 
@@ -450,12 +470,22 @@ impl Default for UsageSyncSettings {
             backend: None,
             detail_level: UsageSyncDetailLevel::default(),
             interval_minutes: USAGE_SYNC_DEFAULT_INTERVAL_MINUTES,
+            direction: UsageSyncDirection::Both,
+            download_interval_minutes: None,
             status: UsageSyncStatus::default(),
         }
     }
 }
 
 impl UsageSyncSettings {
+    pub fn download_minutes(&self) -> u32 {
+        match self.download_interval_minutes {
+            None => self.normalized_interval_minutes(),
+            Some(0) => 0,
+            Some(n) => n.clamp(USAGE_SYNC_MIN_INTERVAL_MINUTES, USAGE_SYNC_MAX_INTERVAL_MINUTES),
+        }
+    }
+
     pub fn normalized_interval_minutes(&self) -> u32 {
         self.interval_minutes.clamp(
             USAGE_SYNC_MIN_INTERVAL_MINUTES,
@@ -1833,7 +1863,14 @@ pub fn get_usage_sync_settings() -> UsageSyncSettings {
 
 pub fn set_usage_sync_settings(settings: UsageSyncSettings) -> Result<(), AppError> {
     mutate_settings(|current| {
-        current.usage_sync = Some(settings);
+        let mut next = settings;
+        if let Some(previous) = current.usage_sync.as_ref() {
+            next.status = previous.status.clone();
+        }
+        if !next.enabled {
+            next.status.identity_conflict = false;
+        }
+        current.usage_sync = Some(next);
     })
 }
 

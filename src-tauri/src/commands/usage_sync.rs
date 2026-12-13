@@ -2,7 +2,9 @@
 
 use crate::error::AppError;
 use crate::services::usage_sync::{self, ConflictResolution, UsageSyncOverview, UsageSyncReport};
-use crate::settings::{UsageSyncBackend, UsageSyncDetailLevel, UsageSyncSettings};
+use crate::settings::{
+    UsageSyncBackend, UsageSyncDetailLevel, UsageSyncDirection, UsageSyncSettings,
+};
 use crate::store::AppState;
 use tauri::State;
 
@@ -25,15 +27,33 @@ pub fn usage_sync_save_settings(
     backend: Option<UsageSyncBackend>,
     detail_level: UsageSyncDetailLevel,
     interval_minutes: u32,
+    direction: Option<UsageSyncDirection>,
+    download_interval_minutes: Option<u32>,
 ) -> Result<UsageSyncSettings, AppError> {
-    usage_sync::save_preferences(enabled, auto_sync, backend, detail_level, interval_minutes)
+    usage_sync::save_preferences(
+        enabled,
+        auto_sync,
+        backend,
+        detail_level,
+        interval_minutes,
+        direction,
+        download_interval_minutes,
+    )
 }
 
-/// 立即同步（上传本机 + 拉取其它设备）
+/// 手动同步遵循设备方向，打开用量页时只下载。
 #[tauri::command]
-pub async fn usage_sync_run_now(state: State<'_, AppState>) -> Result<UsageSyncReport, AppError> {
+pub async fn usage_sync_run_now(
+    state: State<'_, AppState>,
+    page_open: Option<bool>,
+) -> Result<UsageSyncReport, AppError> {
     let db = state.db.clone();
-    usage_sync::run_sync(&db, "manual").await
+    let trigger = if page_open == Some(true) {
+        usage_sync::Trigger::Page
+    } else {
+        usage_sync::Trigger::Manual
+    };
+    usage_sync::run_sync(&db, trigger).await
 }
 
 /// 设置本机在其它设备上显示的名称；空值恢复系统主机名

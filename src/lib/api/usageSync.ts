@@ -16,7 +16,8 @@ export const usageSyncApi = {
   ): Promise<UsageSyncSettings> =>
     invoke("usage_sync_save_settings", { ...preferences }),
 
-  runNow: async (): Promise<UsageSyncReport> => invoke("usage_sync_run_now"),
+  runNow: async (pageOpen = false): Promise<UsageSyncReport> =>
+    invoke("usage_sync_run_now", { pageOpen }),
 
   /** 空字符串 / null 恢复系统主机名 */
   setDeviceName: async (name: string | null): Promise<void> =>

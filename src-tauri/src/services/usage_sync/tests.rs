@@ -4613,3 +4613,54 @@ fn sql_backups_and_snapshots_preserve_extension() {
         1
     );
 }
+
+#[tokio::test]
+async fn one_way_sync_counts_only_transferred_objects() {
+    use super::{sync_phases, transport::measure, Phases};
+    let cloud = remote();
+    let transport = UsageTransport::Memory(cloud.clone());
+    let a = Device::new("Publisher");
+    let b = Device::new("Viewer");
+    a.log("r1", "proxy", NOW - 3600, "model", 10, 5, "0.01", 200);
+    b.log("r2", "proxy", NOW - 1200, "model", 7, 3, "0.01", 200);
+    let upload = Phases {
+        upload: true,
+        download: false,
+    };
+    let download = Phases {
+        upload: false,
+        download: true,
+    };
+    *cloud.fail_list.lock().unwrap() = true;
+    let (r, bytes) = measure(sync_phases(&a.db, &transport, &a.options(), upload)).await;
+    assert!(r.unwrap().first_error().is_none());
+    let size = cloud
+        .objects
+        .lock()
+        .unwrap()
+        .values()
+        .map(|v| v.len() as u64)
+        .sum::<u64>();
+    assert!(size > 0);
+    assert_eq!(bytes, (size, 0));
+    *cloud.fail_list.lock().unwrap() = false;
+    let before = *cloud.put_count.lock().unwrap();
+    let (r, bytes) = measure(sync_phases(&b.db, &transport, &b.options(), download)).await;
+    assert_eq!(r.unwrap().devices_updated, 1);
+    assert_eq!(bytes, (0, size));
+    assert_eq!(*cloud.put_count.lock().unwrap(), before);
+    assert!(b.remote_device(&a.id()).is_some());
+    let (_, read) = measure(sync_phases(&b.db, &transport, &b.options(), download)).await;
+    assert_eq!(read.0, 0);
+    assert!(read.1 > 0 && read.1 < size);
+}
+
+#[test]
+fn traffic_accumulates_and_resets_at_local_month_boundary() {
+    let mut status = crate::settings::UsageSyncStatus::default();
+    super::add_traffic(&mut status, "2026-12".into(), (101, 202));
+    super::add_traffic(&mut status, "2026-12".into(), (3, 4));
+    assert_eq!((status.uploaded_bytes, status.downloaded_bytes), (104, 206));
+    super::add_traffic(&mut status, "2027-01".into(), (0, 6));
+    assert_eq!((status.uploaded_bytes, status.downloaded_bytes), (0, 6));
+}

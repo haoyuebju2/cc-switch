@@ -78,7 +78,8 @@ function useInvalidateAll() {
 export function useRunUsageSync() {
   const invalidate = useInvalidateAll();
   return useMutation({
-    mutationFn: () => usageSyncApi.runNow(),
+    mutationFn: (pageOpen: boolean | void) =>
+      usageSyncApi.runNow(pageOpen === true),
     onSettled: invalidate,
   });
 }

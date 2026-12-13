@@ -14,6 +14,31 @@ use crate::settings::{S3SyncSettings, UsageSyncBackend, WebDavSyncSettings};
 
 use super::protocol::{is_valid_device_id, DEVICES_DIR, USAGE_NAMESPACE};
 
+// Count successful object bodies only. Task-local isolation keeps simultaneous
+// tests and unrelated configuration transfers out of these counters.
+tokio::task_local! {
+    static PAYLOAD: std::cell::Cell<(u64, u64)>;
+}
+
+fn meter(upload: usize, download: usize) {
+    let _ = PAYLOAD.try_with(|counter| {
+        let (up, down) = counter.get();
+        counter.set((
+            up.saturating_add(upload as u64),
+            down.saturating_add(download as u64),
+        ));
+    });
+}
+
+pub(super) async fn measure<F: std::future::Future>(operation: F) -> (F::Output, (u64, u64)) {
+    PAYLOAD
+        .scope(std::cell::Cell::new((0, 0)), async {
+            let result = operation.await;
+            (result, PAYLOAD.with(|counter| counter.get()))
+        })
+        .await
+}
+
 pub(crate) enum UsageTransport {
     WebDav {
         base_url: String,
@@ -220,6 +245,14 @@ impl UsageTransport {
         rel: &str,
         max_bytes: usize,
     ) -> Result<Option<Vec<u8>>, AppError> {
+        let result = self.get_payload(rel, max_bytes).await?;
+        if let Some(bytes) = &result {
+            meter(0, bytes.len());
+        }
+        Ok(result)
+    }
+
+    async fn get_payload(&self, rel: &str, max_bytes: usize) -> Result<Option<Vec<u8>>, AppError> {
         Self::check_rel(rel)?;
         match self {
             Self::WebDav {
@@ -282,6 +315,7 @@ impl UsageTransport {
         content_type: &str,
     ) -> Result<(), AppError> {
         Self::check_rel(rel)?;
+        let size = bytes.len();
         match self {
             Self::WebDav {
                 base_url,
@@ -296,7 +330,9 @@ impl UsageTransport {
             }
             #[cfg(test)]
             Self::Memory(store) => store.put(rel, bytes),
-        }
+        }?;
+        meter(size, 0);
+        Ok(())
     }
 
     /// PUT below a device directory. If the remote directory was removed while

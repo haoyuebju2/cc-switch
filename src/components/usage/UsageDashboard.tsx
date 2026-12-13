@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "@/lib/toast";
@@ -428,6 +428,34 @@ export function UsageDashboard({
         ? t("usageSync.allDevices")
         : (deviceNames[device] ?? device.slice(0, 8));
 
+  // Only once per visit, even when timer polls or sync events refresh the overview.
+  const pageChecked = useRef(false);
+  useEffect(() => {
+    if (!syncOverview || pageChecked.current) return;
+    pageChecked.current = true;
+    const { settings } = syncOverview;
+    if (
+      !settings.enabled ||
+      !settings.autoSync ||
+      settings.direction === "upload" ||
+      settings.downloadIntervalMinutes !== 0
+    )
+      return;
+    void runUsageSync
+      .mutateAsync(true)
+      .then((report) => {
+        const error = report.downloadError ?? report.deviceErrors[0]?.error;
+        if (error) toast.warning(t("usageSync.syncPartial", { error }));
+      })
+      .catch((error) =>
+        toast.error(
+          t("usageSync.syncFailed", {
+            error: extractErrorMessage(error) || String(error),
+          }),
+        ),
+      );
+  }, [syncOverview, runUsageSync, t]);
+
   const runDeviceSync = async () => {
     try {
       const report = await runUsageSync.mutateAsync();
@@ -447,7 +475,9 @@ export function UsageDashboard({
         );
       } else {
         toast.success(
-          t("usageSync.syncCompleted", { devices: report.devicesSeen }),
+          syncOverview?.settings.direction === "upload"
+            ? t("usageSync.settings.uploadComplete")
+            : t("usageSync.syncCompleted", { devices: report.devicesSeen }),
         );
       }
     } catch (error) {
@@ -651,6 +681,27 @@ export function UsageDashboard({
           {syncButtonLabel}
         </button>
       </HoverTip>
+      {usageSyncEnabled && (
+        <HoverTip content={t("usageSync.syncNow")}>
+          <button
+            type="button"
+            aria-label={t("usageSync.syncNow")}
+            className="inline-flex h-full items-center gap-1 whitespace-nowrap border-s border-border px-2 text-xs text-fg-2 hover:bg-subtle hover:text-fg-1 disabled:opacity-50"
+            disabled={runUsageSync.isPending || syncOverview?.syncing}
+            onClick={() => void runDeviceSync()}
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={cn(
+                "h-3.5 w-3.5",
+                (runUsageSync.isPending || syncOverview?.syncing) &&
+                  "motion-safe:animate-spin",
+              )}
+            />
+            {t("usageSync.settings.refresh")}
+          </button>
+        </HoverTip>
+      )}
       {showDeviceFilter && (
         <HoverTip content={t("usageSync.devices.button")}>
           <button

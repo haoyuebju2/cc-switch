@@ -5,7 +5,12 @@ export type UsageSyncBackend = "webdav" | "s3";
 /** records = 逐请求用量记录；daily = 仅按天汇总（不共享请求 ID、时间戳、耗时） */
 export type UsageSyncDetailLevel = "records" | "daily";
 
+export type UsageSyncDirection = "both" | "upload" | "download";
+
 export interface UsageSyncStatus {
+  trafficMonth?: string;
+  uploadedBytes?: number;
+  downloadedBytes?: number;
   lastSyncAt?: number;
   lastUploadAt?: number;
   lastError?: string;
@@ -21,6 +26,8 @@ export interface UsageSyncSettings {
   backend?: UsageSyncBackend;
   detailLevel: UsageSyncDetailLevel;
   intervalMinutes: number;
+  direction?: UsageSyncDirection;
+  downloadIntervalMinutes?: number;
   status: UsageSyncStatus;
 }
 
@@ -106,4 +113,6 @@ export interface UsageSyncPreferences {
   backend?: UsageSyncBackend;
   detailLevel: UsageSyncDetailLevel;
   intervalMinutes: number;
+  direction?: UsageSyncDirection;
+  downloadIntervalMinutes?: number;
 }

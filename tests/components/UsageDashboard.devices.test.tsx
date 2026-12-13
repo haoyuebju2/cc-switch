@@ -12,6 +12,7 @@ const useProviderStatsMock = vi.hoisted(() => vi.fn());
 const useModelStatsMock = vi.hoisted(() => vi.fn());
 const usageHeroMock = vi.hoisted(() => vi.fn());
 const requestLogTableMock = vi.hoisted(() => vi.fn());
+const runMock = vi.hoisted(() => vi.fn());
 const overviewMock = vi.hoisted(() => vi.fn());
 const usageApiMock = vi.hoisted(() => ({
   getUsageSummary: vi.fn(),
@@ -61,7 +62,7 @@ vi.mock("@/lib/query/usageSync", async () => {
     ...actual,
     useUsageSyncOverview: () => overviewMock(),
     useUsageSyncEventBridge: () => {},
-    useRunUsageSync: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    useRunUsageSync: () => ({ mutateAsync: runMock, isPending: false }),
     useSetUsageSyncDeviceHidden: () => ({ mutate: vi.fn() }),
   };
 });
@@ -158,6 +159,7 @@ const renderDashboard = () =>
 describe("UsageDashboard device scope", () => {
   beforeEach(() => {
     resetUsageSyncClockForTests();
+    runMock.mockReset().mockResolvedValue({ deviceErrors: [], devicesSeen: 2 });
     useProviderStatsMock.mockReset().mockReturnValue({ data: [] });
     useModelStatsMock.mockReset().mockReturnValue({ data: [] });
     usageHeroMock.mockReset();
@@ -165,6 +167,34 @@ describe("UsageDashboard device scope", () => {
     overviewMock.mockReset().mockReturnValue({ data: overview() });
     usageApiMock.getUsageSummary.mockResolvedValue({ totalRequests: 5 });
     usageApiMock.getSessionUsageLastSync.mockResolvedValue(null);
+  });
+
+  it("downloads only once per visit and keeps manual sync available", async () => {
+    overviewMock.mockReturnValue({
+      data: overview({
+        settings: { ...overview().settings, downloadIntervalMinutes: 0 },
+      }),
+    });
+    const user = userEvent.setup();
+    renderDashboard();
+    await waitFor(() => expect(runMock).toHaveBeenCalledWith(true));
+    await user.click(screen.getByRole("button", { name: "usageSync.syncNow" }));
+    await waitFor(() => expect(runMock).toHaveBeenCalledTimes(2));
+    expect(runMock).toHaveBeenLastCalledWith();
+  });
+
+  it("does not pull when a publisher opens Usage", () => {
+    overviewMock.mockReturnValue({
+      data: overview({
+        settings: {
+          ...overview().settings,
+          direction: "upload",
+          downloadIntervalMinutes: 0,
+        },
+      }),
+    });
+    renderDashboard();
+    expect(runMock).not.toHaveBeenCalled();
   });
 
   it("hides the device filter when usage sync is off and no devices exist", () => {

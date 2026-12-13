@@ -26,10 +26,59 @@ import { extractErrorMessage } from "@/utils/errorUtils";
 import type {
   UsageSyncBackend,
   UsageSyncDetailLevel,
+  UsageSyncDirection,
   UsageSyncPreferences,
 } from "@/types/usageSync";
 
 const INTERVAL_OPTIONS = [5, 15, 30, 60, 360] as const;
+
+function formatTraffic(bytes = 0) {
+  if (bytes < 1000) return bytes + " B";
+  if (bytes < 1000000) return (bytes / 1000).toFixed(1) + " KB";
+  if (bytes < 1000000000) return (bytes / 1000000).toFixed(2) + " MB";
+  return (bytes / 1000000000).toFixed(2) + " GB";
+}
+
+function IntervalSelect({
+  label,
+  value,
+  disabled,
+  allowPage,
+  onSave,
+}: {
+  label: string;
+  value: number;
+  disabled: boolean;
+  allowPage?: boolean;
+  onSave: (minutes: number) => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Row label={label}>
+      <Select
+        value={String(value)}
+        disabled={disabled}
+        onValueChange={(v) => onSave(Number(v))}
+      >
+        <SelectTrigger className="flex-1 text-xs" aria-label={label}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {allowPage && (
+            <SelectItem value="0">
+              {t("usageSync.settings.pageOnly")}
+            </SelectItem>
+          )}
+          {INTERVAL_OPTIONS.map((minutes) => (
+            <SelectItem key={minutes} value={String(minutes)}>
+              {t("usageSync.settings.everyMinutes", { count: minutes })}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Row>
+  );
+}
 
 function Row({
   label,
@@ -79,6 +128,7 @@ export function UsageSyncSection() {
   }
 
   const { settings, availableBackends } = overview;
+  const direction = settings.direction ?? "both";
   const anyBackend = availableBackends.webdav || availableBackends.s3;
   // 只配了一个后端时默认用它；两个都配了必须明确选择，避免数据分叉
   const defaultBackend: UsageSyncBackend | undefined =
@@ -96,6 +146,9 @@ export function UsageSyncSection() {
       backend: settings.backend ?? defaultBackend,
       detailLevel: settings.detailLevel,
       intervalMinutes: settings.intervalMinutes,
+      direction,
+      downloadIntervalMinutes:
+        settings.downloadIntervalMinutes ?? settings.intervalMinutes,
       ...patch,
     };
     try {
@@ -122,7 +175,9 @@ export function UsageSyncSection() {
         toast.warning(t("usageSync.syncPartial", { error }));
       } else {
         toast.success(
-          t("usageSync.syncCompleted", { devices: report.devicesSeen }),
+          direction === "upload"
+            ? t("usageSync.settings.uploadComplete")
+            : t("usageSync.syncCompleted", { devices: report.devicesSeen }),
         );
       }
     } catch (error) {
@@ -213,32 +268,68 @@ export function UsageSyncSection() {
       </Row>
 
       <Row
-        label={t("usageSync.settings.detailLevel")}
-        hint={t("usageSync.settings.detailLevelHint")}
+        label={t("usageSync.settings.direction")}
+        hint={t("usageSync.settings.directionHint")}
       >
         <Select
-          value={settings.detailLevel}
-          onValueChange={(value) =>
-            void persist({ detailLevel: value as UsageSyncDetailLevel })
-          }
+          value={direction}
           disabled={save.isPending}
+          onValueChange={(value) =>
+            void persist({ direction: value as UsageSyncDirection })
+          }
         >
           <SelectTrigger
             className="flex-1 text-xs"
-            aria-label={t("usageSync.settings.detailLevel")}
+            aria-label={t("usageSync.settings.direction")}
           >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="records">
-              {t("usageSync.settings.detailRecords")}
+            <SelectItem value="both">{t("usageSync.settings.both")}</SelectItem>
+            <SelectItem value="upload">
+              {t("usageSync.settings.upload")}
             </SelectItem>
-            <SelectItem value="daily">
-              {t("usageSync.settings.detailDaily")}
+            <SelectItem value="download">
+              {t("usageSync.settings.download")}
             </SelectItem>
           </SelectContent>
         </Select>
       </Row>
+      {direction === "upload" && (
+        <p className="m-0 text-xs text-fg-2">
+          {t("usageSync.settings.uploadHint")}
+        </p>
+      )}
+
+      {direction !== "download" && (
+        <Row
+          label={t("usageSync.settings.detailLevel")}
+          hint={t("usageSync.settings.detailLevelHint")}
+        >
+          <Select
+            value={settings.detailLevel}
+            onValueChange={(value) =>
+              void persist({ detailLevel: value as UsageSyncDetailLevel })
+            }
+            disabled={save.isPending}
+          >
+            <SelectTrigger
+              className="flex-1 text-xs"
+              aria-label={t("usageSync.settings.detailLevel")}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="records">
+                {t("usageSync.settings.detailRecords")}
+              </SelectItem>
+              <SelectItem value="daily">
+                {t("usageSync.settings.detailDaily")}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+        </Row>
+      )}
 
       <Row
         label={t("usageSync.settings.autoSync")}
@@ -250,28 +341,38 @@ export function UsageSyncSection() {
           aria-label={t("usageSync.settings.autoSync")}
           onCheckedChange={(autoSync) => void persist({ autoSync })}
         />
-        <Select
-          value={String(settings.intervalMinutes)}
-          onValueChange={(value) =>
-            void persist({ intervalMinutes: Number(value) })
-          }
-          disabled={!settings.autoSync || save.isPending}
-        >
-          <SelectTrigger
-            className="w-40 text-xs"
-            aria-label={t("usageSync.settings.interval")}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {INTERVAL_OPTIONS.map((minutes) => (
-              <SelectItem key={minutes} value={String(minutes)}>
-                {t("usageSync.settings.everyMinutes", { count: minutes })}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
       </Row>
+      {direction !== "download" && (
+        <IntervalSelect
+          label={t("usageSync.settings.uploadInterval")}
+          value={settings.intervalMinutes}
+          disabled={!settings.autoSync || save.isPending}
+          onSave={(intervalMinutes) => void persist({ intervalMinutes })}
+        />
+      )}
+      {direction !== "upload" && (
+        <IntervalSelect
+          label={t("usageSync.settings.downloadInterval")}
+          value={settings.downloadIntervalMinutes ?? settings.intervalMinutes}
+          disabled={!settings.autoSync || save.isPending}
+          allowPage
+          onSave={(downloadIntervalMinutes) =>
+            void persist({ downloadIntervalMinutes })
+          }
+        />
+      )}
+      <div className="rounded-lg border border-border bg-subtle p-3 text-xs">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-medium tabular-nums text-fg-1">
+          <span>
+            {t("usageSync.settings.traffic")} {settings.status.trafficMonth}
+          </span>
+          <span>↑ {formatTraffic(settings.status.uploadedBytes)}</span>
+          <span>↓ {formatTraffic(settings.status.downloadedBytes)}</span>
+        </div>
+        <p className="mb-0 mt-1 text-fg-2">
+          {t("usageSync.settings.trafficHint")}
+        </p>
+      </div>
 
       <Row
         label={t("usageSync.settings.deviceName")}

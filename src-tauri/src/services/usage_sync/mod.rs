@@ -35,7 +35,9 @@ use crate::error::AppError;
 use crate::services::sync_protocol::{
     detect_system_device_name, normalize_device_name, sha256_hex,
 };
-use crate::settings::{UsageSyncBackend, UsageSyncDetailLevel, UsageSyncSettings};
+use crate::settings::{
+    UsageSyncBackend, UsageSyncDetailLevel, UsageSyncDirection, UsageSyncSettings,
+};
 
 use protocol::{
     decode_segment, encode_segment, is_incompatible_error, manifest_path, object_name, object_path,
@@ -744,13 +746,76 @@ async fn download_phase(
 
 // ─── Orchestration ───────────────────────────────────────────
 
-/// One full sync cycle against `transport`: publish this device, then import
-/// every other device. Upload and download failures are reported separately
-/// so an offline-capable read path keeps working when uploads fail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Phases {
+    upload: bool,
+    download: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Trigger {
+    Manual,
+    Page,
+    Scheduled(Phases),
+}
+
+impl Trigger {
+    fn phases(self, s: &UsageSyncSettings) -> Phases {
+        let automatic = s.enabled && s.auto_sync;
+        let (upload, download) = match self {
+            Self::Manual => (s.enabled, s.enabled),
+            Self::Page => (false, automatic && s.download_minutes() == 0),
+            Self::Scheduled(due) => (
+                automatic && due.upload,
+                automatic && due.download && s.download_minutes() > 0,
+            ),
+        };
+        Phases {
+            upload: upload && s.direction != UsageSyncDirection::Download,
+            download: download && s.direction != UsageSyncDirection::Upload,
+        }
+    }
+}
+
+fn add_traffic(status: &mut crate::settings::UsageSyncStatus, month: String, bytes: (u64, u64)) {
+    if status.traffic_month != month {
+        status.traffic_month = month;
+        status.uploaded_bytes = 0;
+        status.downloaded_bytes = 0;
+    }
+    status.uploaded_bytes = status.uploaded_bytes.saturating_add(bytes.0);
+    status.downloaded_bytes = status.downloaded_bytes.saturating_add(bytes.1);
+}
+
+fn current_month() -> String {
+    chrono::Local::now().format("%Y-%m").to_string()
+}
+
+#[cfg(test)]
 pub(crate) async fn sync_with(
     db: &Arc<Database>,
     transport: &UsageTransport,
     options: &SyncOptions,
+) -> Result<UsageSyncReport, AppError> {
+    sync_phases(
+        db,
+        transport,
+        options,
+        Phases {
+            upload: true,
+            download: true,
+        },
+    )
+    .await
+}
+
+/// Run only the requested phases. Upload-only still reads its own manifest
+/// to detect cloned identities and avoid transferring unchanged data.
+async fn sync_phases(
+    db: &Arc<Database>,
+    transport: &UsageTransport,
+    options: &SyncOptions,
+    phases: Phases,
 ) -> Result<UsageSyncReport, AppError> {
     let namespace = transport.namespace_key();
     let identity = blocking(db, move |conn| {
@@ -761,27 +826,29 @@ pub(crate) async fn sync_with(
     .await?;
     let mut report = UsageSyncReport::default();
 
-    match upload_phase(db, transport, options, &identity).await {
-        Ok(outcome) => {
-            report.uploaded_partitions = outcome.uploaded_partitions;
-            report.cached_partitions = outcome.skipped_partitions;
-            report.manifest_written = outcome.manifest_written;
-        }
-        Err(error) => {
-            report.identity_conflict = is_identity_conflict(&error);
-            report.upload_error = Some(error.to_string());
+    if phases.upload {
+        match upload_phase(db, transport, options, &identity).await {
+            Ok(outcome) => {
+                report.uploaded_partitions = outcome.uploaded_partitions;
+                report.cached_partitions = outcome.skipped_partitions;
+                report.manifest_written = outcome.manifest_written;
+            }
+            Err(error) => {
+                report.identity_conflict = is_identity_conflict(&error);
+                report.upload_error = Some(error.to_string());
+            }
         }
     }
-
-    match download_phase(db, transport, &identity.device_id, options.now).await {
-        Ok(outcome) => {
-            report.devices_seen = outcome.devices_seen;
-            report.devices_updated = outcome.devices_updated;
-            report.device_errors = outcome.device_errors;
+    if phases.download {
+        match download_phase(db, transport, &identity.device_id, options.now).await {
+            Ok(outcome) => {
+                report.devices_seen = outcome.devices_seen;
+                report.devices_updated = outcome.devices_updated;
+                report.device_errors = outcome.device_errors;
+            }
+            Err(error) => report.download_error = Some(error.to_string()),
         }
-        Err(error) => report.download_error = Some(error.to_string()),
     }
-
     // Re-evaluate which rolled-up copies lose to another device's copy: remote
     // data may have changed, and so may this device's own request-level rows.
     if let Err(error) = blocking(db, store::refresh_ledger_suppression).await {
@@ -795,14 +862,26 @@ pub(crate) async fn sync_with(
 }
 
 /// Run a sync with the persisted settings and record the outcome.
-pub async fn run_sync(db: &Arc<Database>, source: &str) -> Result<UsageSyncReport, AppError> {
+pub(crate) async fn run_sync(
+    db: &Arc<Database>,
+    trigger: Trigger,
+) -> Result<UsageSyncReport, AppError> {
+    let _guard = usage_sync_mutex().lock().await;
     let settings = crate::settings::get_usage_sync_settings();
     if !settings.enabled {
         return Err(not_enabled_error());
     }
     let backend = settings.backend.ok_or_else(backend_missing_error)?;
 
-    let _guard = usage_sync_mutex().lock().await;
+    let phases = trigger.phases(&settings);
+    if !phases.upload && !phases.download {
+        return Ok(UsageSyncReport::default());
+    }
+    let source = match trigger {
+        Trigger::Manual => "manual",
+        Trigger::Page => "page",
+        Trigger::Scheduled(_) => "auto",
+    };
     SYNC_RUNNING.store(true, Ordering::SeqCst);
     struct RunningGuard;
     impl Drop for RunningGuard {
@@ -813,20 +892,23 @@ pub async fn run_sync(db: &Arc<Database>, source: &str) -> Result<UsageSyncRepor
     let _running = RunningGuard;
 
     let options = SyncOptions::from_settings(&settings);
-    let result = match UsageTransport::resolve(backend) {
-        Ok(transport) => sync_with(db, &transport, &options).await,
-        Err(error) => Err(error),
+    let (result, bytes) = match UsageTransport::resolve(backend) {
+        Ok(transport) => transport::measure(sync_phases(db, &transport, &options, phases)).await,
+        Err(error) => (Err(error), (0, 0)),
     };
 
     let mut status = crate::settings::get_usage_sync_settings().status;
+    add_traffic(&mut status, current_month(), bytes);
     let now = chrono::Utc::now().timestamp();
     match &result {
         Ok(report) => {
             status.last_sync_at = Some(now);
-            if report.upload_error.is_none() {
+            if phases.upload && report.upload_error.is_none() {
                 status.last_upload_at = Some(now);
             }
-            status.identity_conflict = report.identity_conflict;
+            if phases.upload {
+                status.identity_conflict = report.identity_conflict;
+            }
             match report.first_error() {
                 Some(error) => {
                     status.last_error = Some(error);
@@ -894,7 +976,8 @@ pub(crate) fn backend_availability() -> UsageSyncBackendAvailability {
 }
 
 pub fn get_overview(db: &Database) -> Result<UsageSyncOverview, AppError> {
-    let settings = crate::settings::get_usage_sync_settings();
+    let mut settings = crate::settings::get_usage_sync_settings();
+    add_traffic(&mut settings.status, current_month(), (0, 0));
     let (identity, devices, unverified) = {
         let conn = lock_conn!(db.conn);
         (
@@ -938,6 +1021,8 @@ pub fn save_preferences(
     backend: Option<UsageSyncBackend>,
     detail_level: UsageSyncDetailLevel,
     interval_minutes: u32,
+    direction: Option<UsageSyncDirection>,
+    download_interval_minutes: Option<u32>,
 ) -> Result<UsageSyncSettings, AppError> {
     let availability = backend_availability();
     if enabled {
@@ -961,6 +1046,11 @@ pub fn save_preferences(
     settings.detail_level = detail_level;
     settings.interval_minutes = interval_minutes;
     settings.interval_minutes = settings.normalized_interval_minutes();
+    settings.direction = direction.unwrap_or(settings.direction);
+    if download_interval_minutes.is_some() {
+        settings.download_interval_minutes = download_interval_minutes;
+        settings.download_interval_minutes = Some(settings.download_minutes());
+    }
     if !enabled {
         settings.status.identity_conflict = false;
     }
