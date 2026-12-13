@@ -1,0 +1,137 @@
+name: CC Switch CHY
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: chy-stable
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'haoyuebju2/cc-switch' && github.ref == 'refs/heads/custom'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      build: ${{ steps.merge.outputs.build }}
+      commit: ${{ steps.merge.outputs.commit }}
+      source: ${{ steps.merge.outputs.source }}
+      version: ${{ steps.merge.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - id: merge
+        run: bash .github/chy/prepare.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.build == 'yes'
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [test, package]
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_RELEASE_LTO: 'false'
+      CARGO_NET_RETRY: '5'
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          workspaces: src-tauri
+          key: chy-${{ matrix.task }}
+      - name: Install pinned dependencies
+        run: |
+          npm install --global pnpm@10.12.3
+          pnpm install --frozen-lockfile
+      - name: Check types and usage views
+        if: matrix.task == 'test'
+        run: |
+          pnpm typecheck
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm test:unit tests/components/Usage tests/components/RequestLogTable tests/lib/usageDeviceScope
+      - name: Verify device totals, deduplication, schema upgrades, backups and transports
+        if: matrix.task == 'test'
+        run: |
+          $env:CC_SWITCH_TEST_HOME = Join-Path $env:RUNNER_TEMP "isolated-home"
+          New-Item -ItemType Directory -Path $env:CC_SWITCH_TEST_HOME | Out-Null
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib -- usage_sync usage_stats usage_rollup database::tests services::s3 --test-threads=2
+      - name: Build MSI without access to signing keys
+        if: matrix.task == 'package'
+        run: |
+          $cfg = Join-Path $env:RUNNER_TEMP 'bundle.json'
+          '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -Encoding utf8NoBOM $cfg
+          pnpm tauri build --bundles msi --config $cfg
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $files = @(Get-ChildItem src-tauri/target/release/bundle/msi -Filter *.msi)
+          if ($files.Count -ne 1) { throw 'Expected a single Windows x64 MSI' }
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $db = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($files[0].FullName, 0))
+          $view = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @('SELECT `Value` FROM `Property` WHERE `Property`=''REBOOT'''))
+          $view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null) | Out-Null
+          $record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+          $reboot = if ($null -ne $record) { $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, 1) } else { $null }
+          $view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null) | Out-Null
+          if ($reboot -ne 'ReallySuppress') {
+            throw "MSI Property table must set REBOOT=ReallySuppress (found: '$reboot') - see #8534"
+          }
+          Write-Host "MSI REBOOT property: $reboot"
+
+          Copy-Item $files[0].FullName cc-switch.msi
+      - uses: actions/upload-artifact@v7.0.2
+        if: matrix.task == 'package'
+        with:
+          name: windows-x64
+          path: cc-switch.msi
+          retention-days: 5
+          if-no-files-found: error
+
+  publish:
+    needs: [prepare, windows]
+    runs-on: ubuntu-latest
+    environment: chy-release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      CANDIDATE: ${{ needs.prepare.outputs.commit }}
+      SOURCE_COMMIT: ${{ needs.prepare.outputs.source }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: windows-x64
+          path: out
+      - name: Install standalone signing tool
+        working-directory: out
+        run: |
+          npm install --prefix "$RUNNER_TEMP/signer" --ignore-scripts --no-audit --no-fund @tauri-apps/cli@2.12.4
+          mv cc-switch.msi "CC-Switch-CHY-$VERSION-x64.msi"
+      - name: Sign Windows update
+        working-directory: out
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.CHY_SIGNING_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.CHY_SIGNING_PASSWORD }}
+        run: |
+          "$RUNNER_TEMP/signer/node_modules/.bin/tauri" signer sign --app-version "$VERSION" "CC-Switch-CHY-$VERSION-x64.msi"
+      - name: Publish tested version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/chy/publish.sh
