@@ -5311,7 +5311,9 @@ fn selection_median_matches_sort_for_duplicates_and_extreme_values() {
 fn app_and_pricing_filters_use_matching_indexes() -> Result<(), AppError> {
     let db = Database::memory()?;
     let conn = lock_conn!(db.conn);
+    let scope = ScopeSql::resolve(&conn, &UsageDeviceScope::Local)?;
     let filter = UsageFilter {
+        scope: &scope,
         app_type: Some("claude"),
         provider_name: None,
         model: None,

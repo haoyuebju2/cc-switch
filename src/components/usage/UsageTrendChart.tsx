@@ -33,6 +33,8 @@ interface UsageTrendChartProps {
   appType?: string;
   providerName?: string;
   model?: string;
+  /** 设备范围：缺省 = 本机，"all" = 全部设备，其它 = 远端设备 ID */
+  device?: string;
   refreshIntervalMs: number;
   /** 嵌在热力图折叠抽屉里时收紧外边距，避免与外层卡片留白叠加 */
   embedded?: boolean;
@@ -287,6 +289,7 @@ export function UsageTrendChart({
   appType,
   providerName,
   model,
+  device,
   refreshIntervalMs,
   embedded = false,
 }: UsageTrendChartProps) {
@@ -298,7 +301,7 @@ export function UsageTrendChart({
   const { startDate, endDate } = resolveUsageRange(range);
   const { data: trends, isLoading } = useUsageTrends(
     range,
-    { appType, providerName, model },
+    { appType, providerName, model, device },
     {
       refetchInterval: refreshIntervalMs > 0 ? refreshIntervalMs : false,
     },

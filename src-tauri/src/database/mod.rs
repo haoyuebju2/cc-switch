@@ -28,6 +28,7 @@ mod dao;
 mod migration;
 mod read_cache;
 mod schema;
+pub(crate) use schema::VERSION_TRIGGER_MARKER;
 
 #[cfg(test)]
 mod tests;
@@ -134,6 +135,10 @@ pub struct Database {
     pub(crate) route_revisions: Arc<[AtomicU64; AppType::ALL.len()]>,
     /// 请求日志总数缓存，见 `services::usage_stats::LogCountCache`
     pub(crate) log_count_cache: Arc<Mutex<Option<crate::services::usage_stats::LogCountCache>>>,
+    /// Tests run several simulated devices in one process with one settings
+    /// store; this stands in for each device's own `usageSync.enabled`.
+    #[cfg(test)]
+    pub(crate) usage_sync_enabled_override: Arc<Mutex<Option<bool>>>,
 }
 
 fn register_db_change_hook(conn: &Connection, cache: Arc<read_cache::ProxyReadCache>) {
@@ -284,6 +289,8 @@ impl Database {
             log_count_cache: Arc::new(Mutex::new(None)),
             read_cache,
             route_revisions: Arc::default(),
+            #[cfg(test)]
+            usage_sync_enabled_override: Default::default(),
         };
         db.create_tables()?;
 
@@ -352,6 +359,8 @@ impl Database {
             log_count_cache: Arc::new(Mutex::new(None)),
             read_cache,
             route_revisions: Arc::default(),
+            #[cfg(test)]
+            usage_sync_enabled_override: Default::default(),
         };
         db.create_tables()?;
         db.ensure_model_pricing_seeded()?;
