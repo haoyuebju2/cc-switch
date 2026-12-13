@@ -235,7 +235,8 @@ impl Database {
     /// 导出为 SQLite 兼容的 SQL 文本（内存字符串，完整导出）
     pub fn export_sql_string(&self) -> Result<String, AppError> {
         let snapshot = self.snapshot_to_memory()?;
-        Self::dump_sql(&snapshot, &[])
+        // An export cache without its version triggers cannot prove freshness.
+        Self::dump_sql(&snapshot, &["usage_sync_export_cache"])
     }
 
     /// Export SQL for sync (WebDAV), skipping local-only tables' data

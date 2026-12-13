@@ -1,3 +1,7 @@
+> **CC Switch CHY · Windows x64 个人定制版**　[多设备用量同步指南](CHY.md) · [下载定制版](https://github.com/haoyuebju2/cc-switch/releases) · [自动合并与构建](https://github.com/haoyuebju2/cc-switch/actions/workflows/chy.yml)
+>
+> 下方保留上游项目的介绍和下载链接。使用多设备统计请从上方的定制版入口下载。
+
 <div align="center">
 
 # CC Switch
