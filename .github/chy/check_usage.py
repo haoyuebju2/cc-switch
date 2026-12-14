@@ -73,14 +73,17 @@ def check_live(root):
     if not os.environ.get("GITHUB_ACTIONS") and os.environ.get("CHY_TEST_ARCHIVE"):
         archive = Path(os.environ["CHY_TEST_ARCHIVE"])
     else:
-        url = "https://downloads.rclone.org/v1.76.1/" + archive.name
-        for attempt in range(3):
+        urls = ["https://github.com/rclone/rclone/releases/download/v1.76.1/",
+                "https://downloads.rclone.org/v1.76.1/",
+                "https://github.com/rclone/rclone/releases/download/v1.76.1/"]
+        for attempt, base in enumerate(urls):
             try:
+                url = urllib.request.Request(base + archive.name, headers={"User-Agent": "CC-Switch-CHY-CI"})
                 with urllib.request.urlopen(url, timeout=90) as response:
                     archive.write_bytes(response.read())
                 break
             except OSError:
-                if attempt == 2:
+                if attempt == len(urls) - 1:
                     raise
                 time.sleep(3)
     if hashlib.sha256(archive.read_bytes()).hexdigest() != SHA256:
