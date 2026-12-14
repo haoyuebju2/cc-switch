@@ -1,7 +1,7 @@
 name: CC Switch CHY
 on:
   schedule:
-    - cron: '36 * * * *'
+    - cron: '42 * * * *'
   workflow_dispatch:
     inputs:
       verify_only:
