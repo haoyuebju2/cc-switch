@@ -20,6 +20,7 @@ jobs:
       commit: ${{ steps.merge.outputs.commit }}
       source: ${{ steps.merge.outputs.source }}
       version: ${{ steps.merge.outputs.version }}
+      semver: ${{ steps.merge.outputs.semver }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -39,6 +40,8 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 90
     env:
+      CHY_VERSION: ${{ needs.prepare.outputs.version }}
+      CHY_SEMVER: ${{ needs.prepare.outputs.semver }}
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_RELEASE_LTO: 'false'
       CARGO_NET_RETRY: '5'
@@ -64,7 +67,7 @@ jobs:
         run: |
           pnpm typecheck
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          pnpm test:unit tests/components/Usage tests/components/RequestLogTable tests/lib/usageDeviceScope
+          pnpm test:unit src/lib/chyVersion.test.ts tests/components/Usage tests/components/RequestLogTable tests/lib/usageDeviceScope
       - name: Verify device totals, deduplication, schema upgrades, backups and transports
         if: matrix.task == 'test'
         run: |
@@ -75,7 +78,10 @@ jobs:
         if: matrix.task == 'package'
         run: |
           $cfg = Join-Path $env:RUNNER_TEMP 'bundle.json'
-          '{"bundle":{"createUpdaterArtifacts":false}}' | Set-Content -Encoding utf8NoBOM $cfg
+          @{
+            version = $env:CHY_SEMVER
+            bundle = @{ createUpdaterArtifacts = $false; windows = @{ wix = @{ version = $env:CHY_VERSION } } }
+          } | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8NoBOM $cfg
           pnpm tauri build --bundles msi --config $cfg
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $files = @(Get-ChildItem src-tauri/target/release/bundle/msi -Filter *.msi)
@@ -92,6 +98,13 @@ jobs:
           }
           Write-Host "MSI REBOOT property: $reboot"
 
+          $v = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @('SELECT `Value` FROM `Property` WHERE `Property`=''ProductVersion'''))
+          $v.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $v, $null) | Out-Null
+          $row = $v.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $v, $null)
+          $product = $row.GetType().InvokeMember('StringData', 'GetProperty', $null, $row, 1)
+          $exe = (Get-Item src-tauri/target/release/cc-switch.exe).VersionInfo.ProductVersion
+          Write-Host "MSI $product and EXE $exe"
+          if ($product -ne $env:CHY_VERSION -or $exe -ne $env:CHY_VERSION) { throw 'Unexpected CHY version' }
           Copy-Item $files[0].FullName cc-switch.msi
       - uses: actions/upload-artifact@v7.0.2
         if: matrix.task == 'package'
@@ -109,6 +122,7 @@ jobs:
       contents: write
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+      SEMVER: ${{ needs.prepare.outputs.semver }}
       CANDIDATE: ${{ needs.prepare.outputs.commit }}
       SOURCE_COMMIT: ${{ needs.prepare.outputs.source }}
     steps:
@@ -130,7 +144,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.CHY_SIGNING_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.CHY_SIGNING_PASSWORD }}
         run: |
-          "$RUNNER_TEMP/signer/node_modules/.bin/tauri" signer sign --app-version "$VERSION" "CC-Switch-CHY-$VERSION-x64.msi"
+          "$RUNNER_TEMP/signer/node_modules/.bin/tauri" signer sign --app-version "$SEMVER" "CC-Switch-CHY-$VERSION-x64.msi"
       - name: Publish tested version
         env:
           GH_TOKEN: ${{ github.token }}

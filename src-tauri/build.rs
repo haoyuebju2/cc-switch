@@ -1,4 +1,18 @@
 fn main() {
+    // Set the display strings winres reads inside this build script.
+    // Cargo and Tauri keep their own valid SemVer versions.
+    println!("cargo:rerun-if-env-changed=CHY_VERSION");
+    let upstream = env!("CARGO_PKG_VERSION");
+    let display = std::env::var("CHY_VERSION").unwrap_or_else(|_| upstream.to_string());
+    if display != upstream {
+        let revision = display
+            .strip_prefix(&format!("{upstream}."))
+            .and_then(|value| value.parse::<u16>().ok())
+            .expect("CHY_VERSION must match the upstream version and a numeric revision");
+        assert!(revision > 0);
+        std::env::set_var("CARGO_PKG_VERSION", &display);
+    }
+    println!("cargo:rustc-env=CHY_DISPLAY_VERSION={display}");
     tauri_build::build();
 
     // Windows: Embed Common Controls v6 manifest for test binaries

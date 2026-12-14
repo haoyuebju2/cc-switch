@@ -11,15 +11,30 @@ base=$(git rev-parse HEAD)
 test "$base" = "$(git rev-parse origin/custom)"
 tag=$(gh api "repos/$official/releases/latest" --jq .tag_name)
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-version=${tag#v}
-printf 'tag=%s\nversion=%s\n' "$tag" "$version" >> "$GITHUB_OUTPUT"
+upstream=${tag#v}
 echo "Official release: $tag" >> "$GITHUB_STEP_SUMMARY"
-# Do not treat network errors as missing releases.
-published=$(gh api "repos/$repo/releases?per_page=100" --jq '.[]|select(.draft==false)|.tag_name')
-if grep -Fxq "chy-$tag" <<<"$published"; then
-  echo "Already released: chy-$tag"
-  exit 0
+# Check all published tags. A workflow retry on the same commit is a no-op.
+published=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq '.[]|select(.draft==false)|.tag_name')
+last=0
+while IFS= read -r name; do
+  [[ $name == "chy-$tag."* ]] || continue
+  n=${name#"chy-$tag."}
+  [[ $n =~ ^[1-9][0-9]{0,4}$ ]] || continue
+  if (( n > last )); then last=$n; fi
+done <<<"$published"
+if (( last > 0 )); then
+  previous=$(git rev-parse "refs/tags/chy-$tag.$last^{commit}")
+  if [[ $previous == "$base" || $GITHUB_EVENT_NAME == schedule ]]; then
+    echo "Already released: chy-$tag.$last"
+    exit 0
+  fi
+  git merge-base --is-ancestor "$previous" "$base"
 fi
+revision=$((last + 1))
+(( revision <= 65535 ))
+version=$upstream.$revision
+printf 'tag=%s\nversion=%s\nsemver=%s\n' "$tag" "$version" "$upstream+$revision" >> "$GITHUB_OUTPUT"
+echo "CHY version: $version" >> "$GITHUB_STEP_SUMMARY"
 git fetch --no-tags "https://github.com/$official.git" "refs/tags/$tag"
 source=$(git rev-parse 'FETCH_HEAD^{commit}')
 git merge-base --is-ancestor origin/upstream "$source" || { echo '::error::Upstream history diverged'; exit 1; }
@@ -44,7 +59,7 @@ if ! git merge-base --is-ancestor "$source" HEAD; then
 fi
 test -z "$(git status --porcelain)"
 git diff --exit-code "$base" HEAD -- .github/workflows .github/chy
-test "$(git show HEAD:src-tauri/tauri.conf.json | jq -r .version)" = "$version"
+test "$(git show HEAD:src-tauri/tauri.conf.json | jq -r .version)" = "$upstream"
 test "$(git show HEAD:src-tauri/tauri.conf.json | jq -r '.plugins.updater.endpoints | join(",")')" = "https://github.com/$repo/releases/latest/download/latest.json"
 test "$(git show HEAD:src-tauri/tauri.conf.json | jq -r .plugins.updater.pubkey)" = "$(git show "$base":src-tauri/tauri.conf.json | jq -r .plugins.updater.pubkey)"
 test -s src-tauri/src/services/usage_sync/mod.rs

@@ -1,3 +1,4 @@
+import { chyVersion } from "@/lib/chyVersion";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Download, Loader2 } from "lucide-react";
@@ -87,7 +88,7 @@ export function AutoUpdatePrompt() {
       <div className="flex flex-col gap-0.5">
         <p className="flex items-center gap-1.5 text-body font-medium text-fg-1">
           <Download className="h-3.5 w-3.5 shrink-0 text-action-text" />
-          {t("autoUpdate.readyTitle", { version })}
+          {t("autoUpdate.readyTitle", { version: chyVersion(version) })}
         </p>
         {/* 缩进 = 图标宽 14px + 间距 6px，和标题文字左对齐 */}
         <p className="ps-5 text-caption text-fg-2">

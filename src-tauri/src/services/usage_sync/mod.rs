@@ -167,7 +167,7 @@ impl SyncOptions {
             detail_level: settings.detail_level,
             system_device_name: system_device_name(),
             platform: std::env::consts::OS.to_string(),
-            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            app_version: env!("CHY_DISPLAY_VERSION").to_string(),
             now: chrono::Utc::now().timestamp(),
         }
     }

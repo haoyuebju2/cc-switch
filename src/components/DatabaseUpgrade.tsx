@@ -1,3 +1,4 @@
+import { chyVersion } from "@/lib/chyVersion";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { invoke } from "@tauri-apps/api/core";
@@ -186,7 +187,7 @@ export function DatabaseUpgrade({ payload }: DatabaseUpgradeProps) {
         {phase === "upgradable" && availableVersion && (
           <p className="text-sm text-fg-2">
             {t("dbUpgrade.updateAvailable", {
-              version: availableVersion,
+              version: chyVersion(availableVersion),
               defaultValue: "发现新版本 v{{version}}，升级后即可继续使用。",
             })}
           </p>

@@ -1,3 +1,4 @@
+import { chyVersion } from "@/lib/chyVersion";
 import { useRef, type ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -779,7 +780,7 @@ function SettingsDirectory({
       </div>
       {!collapsed && version && (
         <div className="shrink-0 px-4 pb-4 text-caption text-fg-3">
-          CC Switch v{version}
+          CC Switch v{chyVersion(version)}
         </div>
       )}
     </>

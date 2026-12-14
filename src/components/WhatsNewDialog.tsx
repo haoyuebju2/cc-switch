@@ -1,3 +1,4 @@
+import { chyVersion } from "@/lib/chyVersion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -87,12 +88,12 @@ export function WhatsNewDialog({
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-fg-1" />
             {updatedTo
-              ? t("whatsNew.updatedTo", { version: updatedTo })
+              ? t("whatsNew.updatedTo", { version: chyVersion(updatedTo) })
               : t("whatsNew.recentTitle")}
           </DialogTitle>
           {since && (
             <DialogDescription>
-              {t("whatsNew.since", { version: since })}
+              {t("whatsNew.since", { version: chyVersion(since) })}
             </DialogDescription>
           )}
         </DialogHeader>

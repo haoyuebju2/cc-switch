@@ -1,3 +1,4 @@
+import { chyVersion } from "@/lib/chyVersion";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   CheckCircle2,
@@ -130,7 +131,9 @@ export function AboutSection({
 
   const handleOpenReleaseNotes = useCallback(async () => {
     try {
-      const targetVersion = updateInfo?.availableVersion ?? version ?? "";
+      const targetVersion = chyVersion(
+        updateInfo?.availableVersion ?? version ?? "",
+      );
       const displayVersion = targetVersion.startsWith("v")
         ? targetVersion
         : targetVersion
@@ -139,13 +142,13 @@ export function AboutSection({
 
       if (!displayVersion) {
         await settingsApi.openExternal(
-          "https://github.com/farion1231/cc-switch/releases",
+          "https://github.com/haoyuebju2/cc-switch/releases",
         );
         return;
       }
 
       await settingsApi.openExternal(
-        `https://github.com/farion1231/cc-switch/releases/tag/${displayVersion}`,
+        `https://github.com/haoyuebju2/cc-switch/releases/tag/chy-${displayVersion}`,
       );
     } catch (error) {
       console.error("[AboutSection] Failed to open release notes", error);
@@ -227,7 +230,7 @@ export function AboutSection({
     updateInfo?.availableVersion,
   ]);
 
-  const displayVersion = version ?? t("common.unknown");
+  const displayVersion = version ? chyVersion(version) : t("common.unknown");
 
   return (
     <div className="divide-y divide-border overflow-hidden rounded-panel border border-border bg-surface">
@@ -273,7 +276,7 @@ export function AboutSection({
             <>
               <Download className="h-3.5 w-3.5" />
               {t("settings.updateTo", {
-                version: updateInfo?.availableVersion ?? "",
+                version: chyVersion(updateInfo?.availableVersion ?? ""),
               })}
             </>
           ) : isChecking ? (
@@ -294,7 +297,7 @@ export function AboutSection({
         <div className="space-y-1 px-5 py-4 text-body">
           <p className="font-medium text-fg-1">
             {t("settings.updateAvailable", {
-              version: updateInfo.availableVersion,
+              version: chyVersion(updateInfo.availableVersion),
             })}
           </p>
           {updateInfo.notes && (
