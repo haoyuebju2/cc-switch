@@ -123,6 +123,7 @@ def check_backend():
             "traffic_accumulates_and_resets_at_local_month_boundary", "two_devices_aggregate_and_filter",
             "deduplicated_history_keeps_exact_tokens_costs_and_dimensions",
             "rollup_transition_keeps_full_day_totals",
+            "fractional_rollup_latency_exports_without_changing_source",
         ])
         check_live(root)
 

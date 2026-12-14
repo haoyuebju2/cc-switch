@@ -516,6 +516,17 @@ fn non_negative(value: i64) -> i64 {
     value.max(0)
 }
 
+// Historical weighted averages may be SQLite REAL even in an INTEGER column.
+// The v1 wire format uses whole milliseconds, just like CAST(AVG(...) AS INTEGER)
+// in the daily export. Keep integer precision and reject nonnumeric storage.
+fn read_latency_ms(row: &rusqlite::Row<'_>, index: usize) -> rusqlite::Result<i64> {
+    match row.get_ref(index)? {
+        rusqlite::types::ValueRef::Real(ms) if ms.is_finite() => Ok(ms as i64),
+        rusqlite::types::ValueRef::Null => Ok(0),
+        _ => row.get(index),
+    }
+}
+
 fn cost_text(value: Option<String>) -> String {
     match value {
         Some(text) if !text.trim().is_empty() => text.trim().to_string(),
@@ -709,7 +720,7 @@ pub(crate) fn export_local_except(
                 cache_creation_tokens: non_negative(row.get(12)?),
                 input_token_semantics: row.get(13)?,
                 total_cost_usd: cost_text(row.get(14)?),
-                avg_latency_ms: non_negative(row.get(15)?),
+                avg_latency_ms: non_negative(read_latency_ms(row, 15)?),
             };
             segment_for(&mut partitions, device_id, month_partition_key(&date))
                 .rollups
@@ -1141,9 +1152,7 @@ fn group_latency(conn: &Connection, device: Option<&str>, key: &GroupKey) -> Res
     if let Some(device) = device.as_ref() {
         values.push(device);
     }
-    Ok(conn
-        .query_row(&sql, values.as_slice(), |row| row.get::<_, Option<i64>>(0))?
-        .unwrap_or(0))
+    Ok(conn.query_row(&sql, values.as_slice(), |row| read_latency_ms(row, 0))?)
 }
 
 /// Rebuild `usage_sync_inherited_effective`.
@@ -1901,4 +1910,53 @@ pub(crate) fn list_remote_devices(conn: &Connection) -> Result<Vec<RemoteDeviceI
         }
     }
     Ok(devices)
+}
+
+#[cfg(test)]
+mod latency_tests {
+    use super::*;
+    use crate::database::Database;
+
+    #[test]
+    fn fractional_rollup_latency_exports_without_changing_source() {
+        let db = Database::memory().unwrap();
+        let conn = db.conn.lock().unwrap();
+        conn.execute_batch(
+            "INSERT INTO usage_daily_rollups
+             (date, app_type, provider_id, model, request_model, pricing_model,
+              request_count, success_count, input_tokens, output_tokens, cache_read_tokens,
+              cache_creation_tokens, input_token_semantics, total_cost_usd, avg_latency_ms)
+             VALUES ('2025-01-01', 'codex','p','a','','',4,4,110,20,30,0,2,'0.12',529.875),
+                    ('2025-01-01', 'codex','p','b','','',1,1,210,40,60,0,2,'0.05',301)",
+        )
+        .unwrap();
+        let id = load_or_create_identity(&conn).unwrap().device_id;
+        for level in [UsageSyncDetailLevel::Records, UsageSyncDetailLevel::Daily] {
+            let export = export_local(&conn, &id, level).unwrap();
+            let rows = &export.partitions["m-2025-01"].rollups;
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0].avg_latency_ms, 529);
+            assert_eq!(rows[1].avg_latency_ms, 301);
+            assert_eq!(rows[0].input_tokens, 110);
+            assert_eq!(rows[0].total_cost_usd, "0.12");
+        }
+        let key = GroupKey {
+            date: "2025-01-01".into(),
+            app_type: "codex".into(),
+            provider_id: "p".into(),
+            model: "a".into(),
+            request_model: String::new(),
+            pricing_model: String::new(),
+        };
+        assert_eq!(group_latency(&conn, None, &key).unwrap(), 529);
+        assert_eq!(group_latency(&conn, Some("absent"), &key).unwrap(), 0);
+        let original: f64 = conn
+            .query_row(
+                "SELECT avg_latency_ms FROM usage_daily_rollups WHERE model='a'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(original, 529.875);
+    }
 }
