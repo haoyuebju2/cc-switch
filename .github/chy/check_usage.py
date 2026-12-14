@@ -54,11 +54,12 @@ def start(procs, exe, kind, root, auth):
         port = sock.getsockname()[1]
     addr = f"127.0.0.1:{port}"
     proc = subprocess.Popen([str(exe), "serve", kind, str(root), "--addr", addr,
-                             "--config", os.devnull, *auth], creationflags=subprocess.CREATE_NO_WINDOW)
+                             "--config", "NUL", *auth], creationflags=subprocess.CREATE_NO_WINDOW,
+                            stderr=subprocess.DEVNULL)
     procs.append(proc)
     for _ in range(100):
         if proc.poll() is not None:
-            raise RuntimeError("Local test server exited")
+            raise RuntimeError(f"Local {kind} test server exited with {proc.returncode}")
         try:
             socket.create_connection(("127.0.0.1", port), timeout=1).close()
             return "http://" + addr
