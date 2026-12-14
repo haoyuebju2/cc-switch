@@ -3,10 +3,15 @@ on:
   schedule:
     - cron: '36 * * * *'
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: "Run CHY regression tests on custom without releasing"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: chy-stable
+  group: ${{ inputs.verify_only && 'chy-validation' || 'chy-stable' }}
   cancel-in-progress: false
 
 jobs:
@@ -26,8 +31,16 @@ jobs:
         with:
           fetch-depth: 0
       - id: merge
-        run: bash .github/chy/prepare.sh
+        run: |
+          if [[ "$VERIFY_ONLY" == "true" ]]; then
+            echo "commit=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            echo "build=yes" >> "$GITHUB_OUTPUT"
+            echo "Validation only. No branches, tags, or releases will be updated." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          bash .github/chy/prepare.sh
         env:
+          VERIFY_ONLY: ${{ inputs.verify_only }}
           GH_TOKEN: ${{ github.token }}
 
   windows:
@@ -36,11 +49,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        task: [test, package]
+        task: ${{ fromJSON(inputs.verify_only && '["test"]' || '["test","package"]') }}
     runs-on: windows-2025
     timeout-minutes: 90
     env:
-      CHY_VERSION: ${{ needs.prepare.outputs.version }}
       CHY_SEMVER: ${{ needs.prepare.outputs.semver }}
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_RELEASE_LTO: 'false'
@@ -67,14 +79,16 @@ jobs:
         run: |
           pnpm typecheck
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          pnpm test:unit src/lib/chyVersion.test.ts tests/components/Usage tests/components/RequestLogTable tests/lib/usageDeviceScope
-      - name: Verify device totals, deduplication, schema upgrades, backups and transports
+          $report = Join-Path $env:RUNNER_TEMP 'usage-tests.json'
+          pnpm test:unit src/lib/chyVersion.test.ts tests/components/Usage tests/components/RequestLogTable tests/lib/usageDeviceScope --reporter=default --reporter=json --outputFile=$report
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python .github/chy/check_usage.py ui $report
+      - name: Verify CHY behavior, five-device WebDAV, S3 and data migration
         if: matrix.task == 'test'
-        run: |
-          $env:CC_SWITCH_TEST_HOME = Join-Path $env:RUNNER_TEMP "isolated-home"
-          New-Item -ItemType Directory -Path $env:CC_SWITCH_TEST_HOME | Out-Null
-          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib -- usage_sync usage_stats usage_rollup database::tests database::backup services::s3 --test-threads=2
+        run: python .github/chy/check_usage.py backend
       - name: Build MSI without access to signing keys
+        env:
+          CHY_VERSION: ${{ needs.prepare.outputs.version }}
         if: matrix.task == 'package'
         run: |
           $cfg = Join-Path $env:RUNNER_TEMP 'bundle.json'
@@ -115,6 +129,7 @@ jobs:
           if-no-files-found: error
 
   publish:
+    if: success() && inputs.verify_only != true && needs.prepare.outputs.build == 'yes'
     needs: [prepare, windows]
     runs-on: ubuntu-latest
     environment: chy-release

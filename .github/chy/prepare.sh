@@ -29,6 +29,10 @@ if (( last > 0 )); then
     exit 0
   fi
   git merge-base --is-ancestor "$previous" "$base"
+  if git diff --quiet "$previous" "$base" -- . ':(exclude).github' ':(exclude)CHY.md' ':(exclude)src-tauri/src/services/usage_sync/tests_http.rs'; then
+    echo "No application changes since chy-$tag.$last"
+    exit 0
+  fi
 fi
 revision=$((last + 1))
 (( revision <= 65535 ))

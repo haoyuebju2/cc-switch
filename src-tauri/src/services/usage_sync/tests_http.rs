@@ -878,6 +878,115 @@ mod live {
         format!("it-{}", uuid::Uuid::new_v4())
     }
 
+    /// Four upload-only PCs and one dashboard. Exercise actual WebDAV with
+    /// synthetic records and ensure page refresh never publishes local changes.
+    #[tokio::test]
+    #[ignore]
+    async fn live_webdav_five_device_dashboard() {
+        use crate::services::usage_sync::{sync_phases, transport::measure, Phases, Trigger};
+        use crate::settings::{UsageSyncDirection, UsageSyncSettings};
+        init_http();
+        let mut settings = webdav_settings(
+            &env("USAGE_SYNC_IT_WEBDAV_URL"),
+            &env("USAGE_SYNC_IT_WEBDAV_PASS"),
+        );
+        settings.username = env("USAGE_SYNC_IT_WEBDAV_USER");
+        settings.profile = profile();
+        let transport = UsageTransport::from_webdav(&settings).unwrap();
+        let devices: Vec<_> = (0..5)
+            .map(|_| Arc::new(Database::memory().unwrap()))
+            .collect();
+        let now = chrono::Utc::now().timestamp();
+        let mut prefs = UsageSyncSettings {
+            enabled: true,
+            auto_sync: true,
+            direction: UsageSyncDirection::Upload,
+            interval_minutes: 15,
+            download_interval_minutes: Some(0),
+            ..Default::default()
+        };
+        let tick = Trigger::Scheduled(Phases {
+            upload: true,
+            download: true,
+        });
+        for (i, db) in devices.iter().enumerate() {
+            db.set_usage_sync_enabled_for_test(true);
+            add_log(
+                db,
+                &format!("device-{i}"),
+                "proxy",
+                now - 100,
+                "0.10",
+                (i + 1) as i64 * 100,
+            );
+            if i == 4 {
+                prefs.direction = UsageSyncDirection::Both;
+            }
+            let phases = tick.phases(&prefs);
+            assert!(phases.upload && !phases.download);
+            let (r, (up, down)) = measure(sync_phases(
+                db,
+                &transport,
+                &options(&format!("PC-{i}")),
+                phases,
+            ))
+            .await;
+            let r = r.unwrap();
+            assert!(
+                r.first_error().is_none() && r.manifest_written && up > 0,
+                "{r:?}"
+            );
+            assert_eq!(down, 0);
+            assert_eq!(r.devices_seen, 0);
+            assert_eq!(all_requests(db), 1);
+        }
+        let main = &devices[4];
+        assert_eq!(transport.list_device_ids().await.unwrap().len(), 5);
+        let page = Trigger::Page.phases(&prefs);
+        assert!(page.download && !page.upload);
+        for expected in [4, 0] {
+            let (r, (up, down)) =
+                measure(sync_phases(main, &transport, &options("PC-4"), page)).await;
+            let r = r.unwrap();
+            assert!(r.first_error().is_none(), "{r:?}");
+            assert_eq!(r.devices_updated, expected);
+            assert_eq!(up, 0);
+            assert!(down > 0);
+            let totals = scoped(main, UsageDeviceScope::All);
+            assert_eq!(totals.total_requests, 5);
+            assert_eq!(totals.total_cost, "0.500000");
+            assert_eq!(totals.real_total_tokens, 1550);
+            assert_eq!(scoped(main, UsageDeviceScope::Local).total_requests, 1);
+        }
+        add_log(&devices[0], "late", "proxy", now - 5, "0.15", 700);
+        prefs.direction = UsageSyncDirection::Upload;
+        let r = sync_phases(
+            &devices[0],
+            &transport,
+            &options("PC-0"),
+            Trigger::Manual.phases(&prefs),
+        )
+        .await
+        .unwrap();
+        assert!(r.first_error().is_none() && r.manifest_written);
+        assert_eq!(all_requests(main), 5);
+        prefs.direction = UsageSyncDirection::Download;
+        let (r, bytes) = measure(sync_phases(
+            main,
+            &transport,
+            &options("PC-4"),
+            Trigger::Manual.phases(&prefs),
+        ))
+        .await;
+        let r = r.unwrap();
+        assert!(r.first_error().is_none() && r.devices_updated == 1);
+        assert_eq!(bytes.0, 0);
+        let totals = scoped(main, UsageDeviceScope::All);
+        assert_eq!(totals.total_requests, 6);
+        assert_eq!(totals.real_total_tokens, 2260);
+        assert_eq!(totals.total_cost, "0.650000");
+    }
+
     #[tokio::test]
     #[ignore]
     async fn live_webdav_multi_device_end_to_end() {
