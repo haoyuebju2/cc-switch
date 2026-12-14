@@ -1,7 +1,7 @@
 name: CC Switch CHY
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '36 * * * *'
   workflow_dispatch:
 permissions:
   contents: read
