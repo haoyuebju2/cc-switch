@@ -24,7 +24,7 @@ while IFS= read -r name; do
 done <<<"$published"
 if (( last > 0 )); then
   previous=$(git rev-parse "refs/tags/chy-$tag.$last^{commit}")
-  if [[ $previous == "$base" || $GITHUB_EVENT_NAME == schedule ]]; then
+  if [[ $previous == "$base" ]]; then
     echo "Already released: chy-$tag.$last"
     exit 0
   fi
@@ -42,9 +42,27 @@ echo "CHY version: $version" >> "$GITHUB_STEP_SUMMARY"
 git fetch --no-tags "https://github.com/$official.git" "refs/tags/$tag"
 source=$(git rev-parse 'FETCH_HEAD^{commit}')
 git merge-base --is-ancestor origin/upstream "$source" || { echo '::error::Upstream history diverged'; exit 1; }
-if [[ $GITHUB_EVENT_NAME == schedule ]] && git rev-parse -q --verify origin/integration >/dev/null &&
-   git merge-base --is-ancestor "$source" origin/integration && git merge-base --is-ancestor "$base" origin/integration; then
-  echo 'Already attempted. Use Run workflow to retry.' >> "$GITHUB_STEP_SUMMARY"
+candidate=$(git rev-parse -q --verify origin/integration || true)
+if [[ -n $candidate ]] && git merge-base --is-ancestor "$source" "$candidate" &&
+   { git merge-base --is-ancestor "$base" "$candidate" ||
+     { git merge-base --is-ancestor "$candidate" "$base" &&
+       git diff --quiet "$candidate" "$base" -- . ':(exclude).github/workflows/chy.yml' ':(exclude).github/chy' ':(exclude)CHY.md'; }; }; then
+  # A failed release may already have advanced custom and release. Look for
+  # the tested binary before the scheduled-run duplicate-build guard.
+  recovery=$(python3 -B .github/chy/delivery.py recover "$version" "$candidate")
+  if [[ $recovery == reuse:* ]]; then
+    IFS=: read -r _ run artifact <<<"$recovery"
+    printf 'commit=%s\nsource=%s\nbuild=reuse\nreuse_run=%s\nreuse_id=%s\n' \
+      "$candidate" "$source" "$run" "$artifact" >> "$GITHUB_OUTPUT"
+    echo "Resume tested $version from run $run, artifact $artifact." >> "$GITHUB_STEP_SUMMARY"
+    exit 0
+  fi
+  if [[ $GITHUB_EVENT_NAME == schedule && $recovery != expired ]]; then
+    echo 'No eligible tested package. Check the failed job before rebuilding.' >> "$GITHUB_STEP_SUMMARY"
+    exit 0
+  fi
+elif (( last > 0 )) && [[ $GITHUB_EVENT_NAME == schedule ]]; then
+  echo 'New custom revisions require a manual run.'
   exit 0
 fi
 if ! git merge-base --is-ancestor "$source" HEAD; then
