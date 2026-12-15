@@ -28,20 +28,25 @@ def require(value, reason):
 def recover(version, candidate):
     """Only the original packaging run can authorize reuse, never a retry."""
     name = f"windows-x64-{version}-{candidate}"
-    # One migration from the original unversioned artifact format. Require
-    # its exact immutable identity, digest and previously verified merge.
-    legacy = (version, candidate) == (
-        "4.0.55.1", "a0a71b973c2bab12b65c88c477eaa355c0cbd422")
-    if legacy:
-        name = "windows-x64"
     artifacts = api(f"actions/artifacts?name={name}&per_page=100")["artifacts"]
+    if not artifacts:
+        # Deleted artifacts may disappear from the API entirely. A matching
+        # failed delivery may trigger fresh tests, never an untested publish.
+        runs = api("actions/workflows/chy.yml/runs?branch=custom&status=failure&per_page=1")
+        for run in runs["workflow_runs"]:
+            if run["event"] not in ("schedule", "workflow_dispatch"):
+                continue
+            jobs = api(f"actions/runs/{run['id']}/jobs?filter=latest&per_page=100")["jobs"]
+            for job in jobs:
+                if job["name"] != "publish" or job["conclusion"] != "failure":
+                    continue
+                if any(step["name"] == f"Publish {name}" and step["conclusion"] == "failure"
+                       for step in job.get("steps", [])):
+                    return "expired"
+        return "missing"
     for artifact in artifacts:
         ref = artifact.get("workflow_run") or {}
         if artifact["name"] != name or ref.get("head_branch") != "custom":
-            continue
-        if legacy and (ref["id"] != 49314789200 or artifact["id"] != 16767377714 or
-                       artifact.get("digest") !=
-                       "sha256:cd3abc15d8ca494f18fef3b6fe89e66568fc7f25f170dce7f580f766f79505ca"):
             continue
         run_id = ref["id"]
         run = api(f"actions/runs/{run_id}")

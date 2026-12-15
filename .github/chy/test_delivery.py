@@ -47,6 +47,22 @@ class DeliveryTests(unittest.TestCase):
         artifact["name"] = "other"
         self.assertEqual(recover(), "missing")
 
+    def test_deleted_package_requires_matching_failed_release_for_rebuild(self):
+        run = dict(id=17, event="schedule")
+        step = dict(name=f"Publish windows-x64-{VER}-{SHA}", conclusion="failure")
+        job = dict(name="publish", conclusion="failure", steps=[step])
+
+        def recover():
+            with patch.object(d, "api", side_effect=[
+                    dict(artifacts=[]), dict(workflow_runs=[run]), dict(jobs=[job])]):
+                return d.recover(VER, SHA)
+        self.assertEqual(recover(), "expired")
+        job["conclusion"] = "skipped"
+        self.assertEqual(recover(), "missing")
+        job["conclusion"] = "failure"
+        step["name"] = "Publish another candidate"
+        self.assertEqual(recover(), "missing")
+
     def test_resume_draft_and_lost_response(self):
         # First create returns HTTP 500. The next upload dies midway, then
         # the publish response is lost. Only one release should be created.

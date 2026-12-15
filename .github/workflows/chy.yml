@@ -182,7 +182,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.CHY_SIGNING_PASSWORD }}
         run: |
           "$RUNNER_TEMP/signer/node_modules/.bin/tauri" signer sign --app-version "$SEMVER" "CC-Switch-CHY-$VERSION-x64.msi"
-      - name: Publish tested version
+      - name: Publish windows-x64-${{ needs.prepare.outputs.version }}-${{ needs.prepare.outputs.commit }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/chy/publish.sh
