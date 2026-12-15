@@ -29,7 +29,7 @@ if (( last > 0 )); then
     exit 0
   fi
   git merge-base --is-ancestor "$previous" "$base"
-  if git diff --quiet "$previous" "$base" -- . ':(exclude).github' ':(exclude)CHY.md' ':(exclude)src-tauri/src/services/usage_sync/tests_http.rs'; then
+  if git diff --quiet "$previous" "$base" -- . ':(exclude).github' ':(exclude)CHY.md' ':(exclude)README.md' ':(exclude)README_ZH.md' ':(exclude)src-tauri/src/services/usage_sync/tests_http.rs'; then
     echo "No application changes since chy-$tag.$last"
     exit 0
   fi
@@ -46,7 +46,7 @@ candidate=$(git rev-parse -q --verify origin/integration || true)
 if [[ -n $candidate ]] && git merge-base --is-ancestor "$source" "$candidate" &&
    { git merge-base --is-ancestor "$base" "$candidate" ||
      { git merge-base --is-ancestor "$candidate" "$base" &&
-       git diff --quiet "$candidate" "$base" -- . ':(exclude).github/workflows/chy.yml' ':(exclude).github/chy' ':(exclude)CHY.md'; }; }; then
+       git diff --quiet "$candidate" "$base" -- . ':(exclude).github/workflows/chy.yml' ':(exclude).github/chy' ':(exclude)CHY.md' ':(exclude)README.md' ':(exclude)README_ZH.md'; }; }; then
   # A failed release may already have advanced custom and release. Look for
   # the tested binary before the scheduled-run duplicate-build guard.
   recovery=$(python3 -B .github/chy/delivery.py recover "$version" "$candidate")
@@ -69,9 +69,9 @@ if ! git merge-base --is-ancestor "$source" HEAD; then
   if ! git merge --no-edit --no-commit --no-ff "$source"; then
     git rev-parse -q --verify MERGE_HEAD >/dev/null || exit 1
   fi
-  # The fork owns its automation. Never import upstream publication or secret access.
+  # Keep the fork's release channel, landing page and setup guide on every merge.
   git add -A -- .github/workflows
-  git restore --source=HEAD --staged --worktree -- .github/workflows
+  git restore --source=HEAD --staged --worktree -- .github/workflows README.md README_ZH.md
   if [[ -n $(git ls-files -u) ]]; then
     git diff --name-only --diff-filter=U | tee -a "$GITHUB_STEP_SUMMARY"
     echo '::error::Resolve the conflicts in custom before retrying.'
@@ -80,7 +80,7 @@ if ! git merge-base --is-ancestor "$source" HEAD; then
   git commit -m "Merge official $tag into the cross-device edition"
 fi
 test -z "$(git status --porcelain)"
-git diff --exit-code "$base" HEAD -- .github/workflows .github/chy
+git diff --exit-code "$base" HEAD -- .github/workflows .github/chy README.md README_ZH.md
 test "$(git show HEAD:src-tauri/tauri.conf.json | jq -r .version)" = "$upstream"
 test "$(git show HEAD:src-tauri/tauri.conf.json | jq -r '.plugins.updater.endpoints | join(",")')" = "https://github.com/$repo/releases/latest/download/latest.json"
 test "$(git show HEAD:src-tauri/tauri.conf.json | jq -r .plugins.updater.pubkey)" = "$(git show "$base":src-tauri/tauri.conf.json | jq -r .plugins.updater.pubkey)"

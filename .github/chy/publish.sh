@@ -9,7 +9,7 @@ export PROMOTE_CUSTOM="$CANDIDATE"
 if ! git merge-base --is-ancestor "$GITHUB_SHA" "$CANDIDATE"; then
   # The recovery workflow may have been fixed since the tested commit.
   git merge-base --is-ancestor "$CANDIDATE" "$GITHUB_SHA"
-  git diff --exit-code "$CANDIDATE" "$GITHUB_SHA" -- . ':(exclude).github/workflows/chy.yml' ':(exclude).github/chy' ':(exclude)CHY.md'
+  git diff --exit-code "$CANDIDATE" "$GITHUB_SHA" -- . ':(exclude).github/workflows/chy.yml' ':(exclude).github/chy' ':(exclude)CHY.md' ':(exclude)README.md' ':(exclude)README_ZH.md'
   export PROMOTE_CUSTOM="$GITHUB_SHA"
 fi
 git merge-base --is-ancestor "$SOURCE_COMMIT" "$CANDIDATE"
