@@ -35,6 +35,8 @@ jobs:
           fetch-depth: 0
       - name: Check release recovery and retry policy
         run: python3 -B .github/chy/test_delivery.py
+      - name: Check lockfile conflict policy
+        run: python3 -B .github/chy/test_merge_lock.py
       - id: merge
         run: |
           if [[ "$VERIFY_ONLY" == "true" ]]; then
@@ -77,6 +79,8 @@ jobs:
           key: chy-${{ matrix.task }}
       - name: Install pinned dependencies
         run: |
+          cargo tree --locked --manifest-path src-tauri/Cargo.toml --depth 1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm install --global pnpm@10.12.3
           pnpm install --frozen-lockfile
       - name: Check types and usage views

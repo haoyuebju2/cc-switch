@@ -72,6 +72,10 @@ if ! git merge-base --is-ancestor "$source" HEAD; then
   # Keep the fork's release channel, landing page and setup guide on every merge.
   git add -A -- .github/workflows
   git restore --source=HEAD --staged --worktree -- .github/workflows README.md README_ZH.md
+  if [[ $(git diff --name-only --diff-filter=U) == src-tauri/Cargo.lock ]]; then
+    # Only run the trusted resolver, never code from the incoming tree.
+    git show "$base:.github/chy/merge_lock.py" | python3 -I -B - | tee -a "$GITHUB_STEP_SUMMARY"
+  fi
   if [[ -n $(git ls-files -u) ]]; then
     git diff --name-only --diff-filter=U | tee -a "$GITHUB_STEP_SUMMARY"
     echo '::error::Resolve the conflicts in custom before retrying.'
