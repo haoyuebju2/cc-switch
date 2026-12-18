@@ -42,6 +42,12 @@ echo "CHY version: $version" >> "$GITHUB_STEP_SUMMARY"
 git fetch --no-tags "https://github.com/$official.git" "refs/tags/$tag"
 source=$(git rev-parse 'FETCH_HEAD^{commit}')
 git merge-base --is-ancestor origin/upstream "$source" || { echo '::error::Upstream history diverged'; exit 1; }
+# The upstream mirror can lag if GitHub rejects an upstream workflow change.
+# The second parent of our last official merge is the source actually integrated.
+last_merge=$(git log -1 --first-parent --merges --format=%H --grep='^Merge official v[0-9]' "$base")
+if [[ -n $last_merge ]]; then
+  git merge-base --is-ancestor "$last_merge^2" "$source" || { echo '::error::Official source predates or diverges from the last merge'; exit 1; }
+fi
 candidate=$(git rev-parse -q --verify origin/integration || true)
 if [[ -n $candidate ]] && git merge-base --is-ancestor "$source" "$candidate" &&
    { git merge-base --is-ancestor "$base" "$candidate" ||

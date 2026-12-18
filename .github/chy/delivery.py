@@ -108,6 +108,16 @@ def check_assets(release, files):
                     f"Asset digest mismatch: {file.name}")
 
 
+def update_mirror(source):
+    # GitHub may reject an upstream CI file change with the limited Actions
+    # token. The merge parent and release notes already record the source.
+    try:
+        command("git", "push", "origin", source + ":refs/heads/upstream")
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        print(f"::warning::Could not advance upstream mirror to {source}. "
+              "The tested release remains valid.", flush=True)
+
+
 def publish(version, candidate, notes):
     tag = "chy-v" + version
     msi = f"CC-Switch-CHY-{version}-x64.msi"
@@ -147,7 +157,6 @@ def publish(version, candidate, notes):
     check_assets(draft, files)
     command("git", "push", "--atomic", "origin", f"{custom}:refs/heads/custom",
             f"{candidate}:refs/heads/release")
-    command("git", "push", "origin", os.environ["SOURCE_COMMIT"] + ":refs/heads/upstream")
     result = api(path, "-X", "PATCH", "-F", "draft=false", "-f", "make_latest=true")
     require(not result["draft"] and result["tag_name"] == tag, "Release still a draft")
     check_assets(result, files)
@@ -161,5 +170,6 @@ if __name__ == "__main__":
         print(recover(version, candidate))
     elif mode == "publish":
         retry(lambda: publish(version, candidate, args[0]))
+        update_mirror(os.environ["SOURCE_COMMIT"])
     else:
         raise SystemExit("Unknown command")

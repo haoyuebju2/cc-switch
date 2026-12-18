@@ -15,6 +15,12 @@ FAILED = subprocess.CalledProcessError(1, "gh")
 
 
 class DeliveryTests(unittest.TestCase):
+    def test_rejected_upstream_mirror_does_not_repeat_publication(self):
+        with patch.object(d, "command", side_effect=FAILED) as push, patch("builtins.print") as warning:
+            d.update_mirror(SHA)
+            push.assert_called_once_with("git", "push", "origin", SHA + ":refs/heads/upstream")
+            self.assertIn("::warning::", warning.call_args.args[0])
+
     def test_backoff_and_stop(self):
         waits = []
         with self.assertRaises(subprocess.CalledProcessError):
