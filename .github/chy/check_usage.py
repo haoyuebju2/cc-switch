@@ -118,12 +118,15 @@ def check_backend():
         (root / "app").mkdir()
         os.environ["CC_SWITCH_TEST_HOME"] = str(root / "app")
         run_tests(["usage_sync", "usage_stats", "usage_rollup", "database::tests",
+                   "create_tables_adds_reasoning_columns_to_released_databases",
                    "database::backup", "services::s3"], [
             "independent_deadlines_legacy_and_page_mode", "one_way_sync_counts_only_transferred_objects",
             "traffic_accumulates_and_resets_at_local_month_boundary", "two_devices_aggregate_and_filter",
             "deduplicated_history_keeps_exact_tokens_costs_and_dimensions",
             "rollup_transition_keeps_full_day_totals",
             "fractional_rollup_latency_exports_without_changing_source",
+            "scoped_request_metadata_stays_separate_from_device_id",
+            "create_tables_adds_reasoning_columns_to_released_databases",
         ])
         check_live(root)
 

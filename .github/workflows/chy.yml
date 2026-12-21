@@ -1,7 +1,7 @@
 name: CC Switch CHY
 on:
   schedule:
-    - cron: '42 * * * *'
+    - cron: '17,47 * * * *'
   workflow_dispatch:
     inputs:
       verify_only:
@@ -37,6 +37,8 @@ jobs:
         run: python3 -B .github/chy/test_delivery.py
       - name: Check lockfile conflict policy
         run: python3 -B .github/chy/test_merge_lock.py
+      - name: Check usage projection conflict policy
+        run: python3 -B .github/chy/test_merge_usage.py
       - id: merge
         run: |
           if [[ "$VERIFY_ONLY" == "true" ]]; then

@@ -234,6 +234,53 @@ async fn local_scope_is_unchanged_by_remote_data() {
 // ─── Multi device ────────────────────────────────────────────
 
 #[tokio::test]
+async fn scoped_request_metadata_stays_separate_from_device_id() {
+    use crate::services::usage_stats::LogFilters;
+    let cloud = remote();
+    let a = Device::new("A");
+    let b = Device::new("B");
+    a.log("local", "proxy", NOW, "m", 10, 5, "0.10", 200);
+    b.log("other", "proxy", NOW, "m", 20, 5, "0.20", 200);
+    a.db.conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE proxy_request_logs SET reasoning_effort = 'high', pricing_tier = 'fast'",
+            [],
+        )
+        .unwrap();
+    b.sync(&cloud).await;
+    a.sync(&cloud).await;
+    let id = b.id();
+    for (scope, count) in [(None, 1), (Some("all"), 2), (Some(id.as_str()), 1)] {
+        let logs =
+            a.db.get_request_logs(
+                &LogFilters {
+                    device: scope.map(str::to_owned),
+                    ..Default::default()
+                },
+                0,
+                50,
+            )
+            .unwrap();
+        assert_eq!(logs.data.len(), count);
+        for row in logs.data {
+            let detail =
+                a.db.get_request_detail_scoped(&row.request_id, scope)
+                    .unwrap()
+                    .unwrap();
+            for log in [row, detail] {
+                let remote = log.request_id == "other";
+                assert_eq!(log.device_id.as_deref(), remote.then_some(id.as_str()));
+                assert_eq!(log.reasoning_effort.as_deref(), (!remote).then_some("high"));
+                assert_eq!(log.pricing_tier.as_deref(), (!remote).then_some("fast"));
+                assert_eq!(log.input_tokens, if remote { 20 } else { 10 });
+            }
+        }
+    }
+}
+
+#[tokio::test]
 async fn two_devices_aggregate_and_filter() {
     let cloud = remote();
     let a = Device::new("A");

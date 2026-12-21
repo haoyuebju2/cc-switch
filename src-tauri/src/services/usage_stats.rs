@@ -2860,7 +2860,7 @@ impl Database {
         let rows = stmt.query_map(params_refs.as_slice(), |row| {
             let mut log = row_to_request_log_detail(row)?;
             if !is_local {
-                log.device_id = row.get(27)?;
+                log.device_id = row.get("remote_device_id")?;
             }
             Ok(log)
         })?;
@@ -2957,7 +2957,7 @@ impl Database {
         );
         conn.query_row(&sql, [request_id], |row| {
             let mut log = row_to_request_log_detail(row)?;
-            log.device_id = row.get(27)?;
+            log.device_id = row.get("remote_device_id")?;
             Ok(log)
         })
         .optional()
