@@ -167,6 +167,14 @@ describe("UsageDashboard device scope", () => {
     overviewMock.mockReset().mockReturnValue({ data: overview() });
     usageApiMock.getUsageSummary.mockResolvedValue({ totalRequests: 5 });
     usageApiMock.getSessionUsageLastSync.mockResolvedValue(null);
+    usageApiMock.syncSessionUsage.mockResolvedValue({
+      imported: 0,
+      skipped: 0,
+      filesScanned: 0,
+      suspectedDuplicates: 0,
+      deferredFiles: 0,
+      errors: [],
+    });
   });
 
   it("downloads only once per visit and keeps manual sync available", async () => {

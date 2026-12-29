@@ -1,3 +1,4 @@
+import { REQUEST_LOG_COLUMNS } from "@/components/usage/requestLogColumns";
 import { fireEvent, screen } from "@testing-library/react";
 // RequestLogTable formats money through the settings query (useMoneyFormat)
 import { renderWithQueryClient as render } from "../utils/testQueryClient";
@@ -94,7 +95,16 @@ describe("RequestLogTable device scope", () => {
     expect(
       screen.queryByRole("columnheader", { name: "usageSync.device" }),
     ).not.toBeInTheDocument();
-    expect(screen.getAllByRole("columnheader")).toHaveLength(10);
+    const defaults = REQUEST_LOG_COLUMNS.filter(
+      (column) => column.defaultVisible,
+    );
+    expect(screen.getAllByRole("columnheader")).toHaveLength(defaults.length);
+    expect(
+      screen.getByRole("columnheader", { name: "usage.reasoningEffort" }),
+    ).toBeInTheDocument();
+    for (const row of screen.getAllByRole("row").slice(1)) {
+      expect(row.querySelectorAll("td")).toHaveLength(defaults.length);
+    }
   });
 
   it("places the device column after the chosen columns' app (or time) column", () => {

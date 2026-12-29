@@ -32,6 +32,7 @@ def check_ui(report):
         "does not pull when a publisher opens Usage",
         "preserves the upload interval in on-demand download mode and shows local traffic",
         "defaults to this device and switches every query to all devices",
+        "keeps the selected device when exporting filtered usage",
         "filters to a single remote device",
         "displays CHY revisions and preserves other versions",
     ])
@@ -117,7 +118,7 @@ def check_backend():
         root = Path(folder)
         (root / "app").mkdir()
         os.environ["CC_SWITCH_TEST_HOME"] = str(root / "app")
-        run_tests(["usage_sync", "usage_stats", "usage_rollup", "database::tests",
+        run_tests(["usage_sync", "usage_stats", "usage_export", "usage_rollup", "database::tests",
                    "create_tables_adds_reasoning_columns_to_released_databases",
                    "database::backup", "services::s3"], [
             "independent_deadlines_legacy_and_page_mode", "one_way_sync_counts_only_transferred_objects",
@@ -125,6 +126,7 @@ def check_backend():
             "deduplicated_history_keeps_exact_tokens_costs_and_dimensions",
             "rollup_transition_keeps_full_day_totals",
             "fractional_rollup_latency_exports_without_changing_source",
+            "filtered_exports_follow_device_scope_and_deduplicate",
             "scoped_request_metadata_stays_separate_from_device_id",
             "create_tables_adds_reasoning_columns_to_released_databases",
         ])

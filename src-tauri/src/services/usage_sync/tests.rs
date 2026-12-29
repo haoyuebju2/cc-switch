@@ -234,6 +234,59 @@ async fn local_scope_is_unchanged_by_remote_data() {
 // ─── Multi device ────────────────────────────────────────────
 
 #[tokio::test]
+async fn filtered_exports_follow_device_scope_and_deduplicate() {
+    use crate::services::usage_stats::LogFilters;
+    let cloud = remote();
+    let a = Device::new("A");
+    let b = Device::new("B");
+    for device in [&a, &b] {
+        device.log("shared", "proxy", NOW - 4, "model", 3, 1, "0.05", 200);
+    }
+    a.log("a", "proxy", NOW - 3, "model", 5, 2, "0.10", 200);
+    b.log("b", "proxy", NOW - 2, "model", 7, 2, "0.20", 200);
+    b.sync(&cloud).await;
+    a.sync(&cloud).await;
+    let remote_id = b.id();
+    for (device, expected, tokens) in [
+        (None, vec!["a", "shared"], 8),
+        (Some("all"), vec!["b", "a", "shared"], 15),
+        (Some(remote_id.as_str()), vec!["b", "shared"], 10),
+    ] {
+        let filters = LogFilters {
+            device: device.map(str::to_owned),
+            ..Default::default()
+        };
+        let mut ids = Vec::new();
+        let count =
+            a.db.visit_request_logs_for_export(&filters, |log| {
+                if log.request_id == "b" {
+                    assert_eq!(log.device_id.as_deref(), Some(remote_id.as_str()));
+                }
+                ids.push(log.request_id);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(ids, expected);
+        assert_eq!(count, expected.len() as u64);
+        assert_eq!(a.db.count_request_logs_for_export(&filters).unwrap(), count);
+        let daily =
+            a.db.get_calendar_day_stats_scoped(
+                NOW - 10,
+                NOW,
+                None,
+                None,
+                None,
+                &UsageDeviceScope::from_param(device),
+            )
+            .unwrap();
+        assert_eq!(
+            daily.iter().map(|d| d.total_input_tokens).sum::<u64>(),
+            tokens
+        );
+    }
+}
+
+#[tokio::test]
 async fn scoped_request_metadata_stays_separate_from_device_id() {
     use crate::services::usage_stats::LogFilters;
     let cloud = remote();
